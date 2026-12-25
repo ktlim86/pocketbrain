@@ -1,0 +1,860 @@
+import { randomUUID } from "node:crypto";
+import type { Client, InValue } from "@libsql/client";
+import {
+  CANDIDATE_STATUS,
+  COLD_START_MAX_VISIT_COUNT,
+  COUNTER_INCREMENT_PER_SESSION,
+  CROSS_DOMAIN_MAX_HOPS,
+  CROSS_DOMAIN_MIN_HOPS,
+  CROSS_DOMAIN_RELATIONS,
+  DEFAULT_CONFIDENCE,
+  DEFAULT_EDGE_WEIGHT,
+  DEFAULT_SCOPE,
+  DEFAULT_STATUS,
+  IDEA_KIND,
+  MECHANISM_KIND,
+  PINNED_TRUE,
+} from "./constants.js";
+import { loadConfig } from "./config.js";
+import { openDatabase, rowToEdge, rowToMemory } from "./db.js";
+import { toFtsMatchQuery } from "./fts.js";
+import {
+  computeMedianStrength,
+  computeRelativeStrength,
+  computeStrength,
+} from "./strength.js";
+import type {
+  BridgeExplanation,
+  DigestInput,
+  DigestResult,
+  EdgeInput,
+  EdgeRecord,
+  MemoryCounter,
+  MemoryRecord,
+  PocketBrainConfig,
+  RecallInput,
+  RecallResult,
+  RecalledMemory,
+  SaveMemoryInput,
+  SaveResult,
+} from "./types.js";
+import {
+  normalizePinned,
+  requireConfidence,
+  requireDigestMode,
+  requireKind,
+  requireNonEmptyString,
+  requireRelation,
+  requireStatus,
+} from "./validate.js";
+
+/**
+ * PocketBrain service: save, recall, and digest memories against SQLite/Turso.
+ */
+export class PocketBrain {
+  readonly config: PocketBrainConfig;
+  readonly client: Client;
+
+  /**
+   * @param config - Resolved configuration.
+   * @param client - Open libsql client with schema already applied.
+   */
+  constructor(config: PocketBrainConfig, client: Client) {
+    this.config = config;
+    this.client = client;
+  }
+
+  /**
+   * Open a PocketBrain instance from config (file, env, or explicit object).
+   *
+   * @param config - Optional explicit config; otherwise loaded from disk/env.
+   * @returns Ready-to-use PocketBrain instance.
+   */
+  static async open(config?: PocketBrainConfig): Promise<PocketBrain> {
+    const resolved = config ?? loadConfig();
+    const client = await openDatabase(resolved);
+    return new PocketBrain(resolved, client);
+  }
+
+  /**
+   * Close the underlying database client.
+   */
+  close(): void {
+    this.client.close();
+  }
+
+  /**
+   * Save a new memory, optionally superseding an older row and creating edges.
+   *
+   * @param input - Memory fields and optional graph links.
+   * @returns Saved memory, superseded predecessor, and created edges.
+   */
+  async save(input: SaveMemoryInput): Promise<SaveResult> {
+    const now = nowIso();
+    const id = input.id?.trim() || randomUUID();
+    const title = requireNonEmptyString(input.title, "title");
+    const content = requireNonEmptyString(input.content, "content");
+    const kind = requireKind(input.kind);
+    const status = input.status ? requireStatus(input.status) : DEFAULT_STATUS;
+    const confidence = input.confidence
+      ? requireConfidence(input.confidence)
+      : DEFAULT_CONFIDENCE;
+    const scope = input.scope?.trim() || DEFAULT_SCOPE;
+    const pinned = normalizePinned(input.pinned);
+    const summary = optionalTrimmed(input.summary);
+    const domain = optionalTrimmed(input.domain);
+    const metadataJson = serializeMetadata(input.metadata_json);
+    const supersedesId = optionalTrimmed(input.supersedes_id);
+
+    let superseded: MemoryRecord | null = null;
+    if (supersedesId) {
+      superseded = await this.getMemory(supersedesId);
+      if (!superseded) {
+        throw new Error(`supersedes_id ${supersedesId} was not found.`);
+      }
+    }
+
+    await this.client.execute({
+      sql: `INSERT INTO memories (
+        id, title, content, summary, kind, domain, scope, status, confidence, pinned,
+        visit_count, digested_count, applied_count, valid_from, supersedes_id,
+        created_at, updated_at, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?)`,
+      args: [
+        id,
+        title,
+        content,
+        summary,
+        kind,
+        domain,
+        scope,
+        status,
+        confidence,
+        pinned,
+        now,
+        supersedesId,
+        now,
+        now,
+        metadataJson,
+      ],
+    });
+
+    const createdEdges: EdgeRecord[] = [];
+    if (supersedesId && superseded) {
+      await this.client.execute({
+        sql: `UPDATE memories
+              SET status = 'superseded', valid_to = ?, updated_at = ?
+              WHERE id = ?`,
+        args: [now, now, supersedesId],
+      });
+      createdEdges.push(
+        await this.insertEdge({
+          source_id: id,
+          target_id: supersedesId,
+          relation: "supersedes",
+          note: "Preference or fact evolution",
+        }),
+      );
+      superseded = await this.getMemory(supersedesId);
+    }
+
+    for (const edge of input.edges ?? []) {
+      createdEdges.push(
+        await this.insertEdge({
+          ...edge,
+          source_id: edge.source_id ?? id,
+        }),
+      );
+      if (edge.relation === "contradicts") {
+        await this.markRefuted(edge.target_id, now);
+      }
+    }
+
+    const memory = await this.requireMemory(id);
+    return { memory, superseded, edges: createdEdges };
+  }
+
+  /**
+   * Recall memories with FTS5 search, live strength ranking, and optional
+   * cross-domain graph traversal.
+   *
+   * @param input - Query, filters, session, and recall flags.
+   * @returns Ranked memories plus live median strength.
+   */
+  async recall(input: RecallInput): Promise<RecallResult> {
+    const sessionId = requireNonEmptyString(input.session_id, "session_id");
+    const query = input.query?.trim() ?? "";
+    const topK = input.top_k ?? this.config.recall.top_k;
+    if (!Number.isInteger(topK) || topK <= 0) {
+      throw new Error("top_k must be a positive integer.");
+    }
+
+    const medianStrength = await this.liveMedianStrength();
+    const candidates = await this.searchCandidates(query, input);
+    const visible = candidates.filter((memory) =>
+      this.isVisible(memory, input.include_history === true, input.include_refuted === true),
+    );
+
+    const ranked = visible
+      .map((memory) => ({
+        memory,
+        strength: computeStrength(memory, this.config.weights),
+        fts_rank: memoryFtsRank(memory),
+      }))
+      .sort((left, right) => compareRanked(left, right));
+
+    const selected = selectWithColdStartAndPinned(ranked, topK);
+    const bridgesById = new Map<string, BridgeExplanation[]>();
+
+    if (input.cross_domain === true) {
+      const expanded = await this.expandCrossDomain(selected.map((item) => item.memory));
+      for (const extra of expanded.memories) {
+        if (!selected.some((item) => item.memory.id === extra.id)) {
+          if (
+            this.isVisible(
+              extra,
+              input.include_history === true,
+              input.include_refuted === true,
+            )
+          ) {
+            selected.push({
+              memory: extra,
+              strength: computeStrength(extra, this.config.weights),
+              fts_rank: null,
+            });
+          }
+        }
+      }
+      for (const [id, bridges] of expanded.bridges) {
+        bridgesById.set(id, bridges);
+      }
+    }
+
+    const now = nowIso();
+    const memories: RecalledMemory[] = [];
+    for (const item of selected) {
+      const bumped = await this.bumpCounter(item.memory.id, "visit", sessionId, now);
+      const strength = computeStrength(bumped, this.config.weights);
+      memories.push({
+        ...bumped,
+        strength,
+        relative_strength: computeRelativeStrength(strength, medianStrength),
+        fts_rank: item.fts_rank,
+        bridges: bridgesById.get(bumped.id) ?? [],
+      });
+    }
+
+    memories.sort((left, right) => {
+      if (right.strength !== left.strength) {
+        return right.strength - left.strength;
+      }
+      return (left.fts_rank ?? 0) - (right.fts_rank ?? 0);
+    });
+
+    return {
+      query,
+      top_k: topK,
+      median_strength: medianStrength,
+      memories,
+    };
+  }
+
+  /**
+   * Digest, verify, apply, link, or synthesize memories.
+   *
+   * @param input - Digest or apply payload.
+   * @returns Updated memories, created edges, and optional synthesized idea.
+   */
+  async digest(input: DigestInput): Promise<DigestResult> {
+    const mode = requireDigestMode(input.mode);
+    const sessionId = requireNonEmptyString(input.session_id, "session_id");
+    const ids = collectMemoryIds(input);
+    if (ids.length === 0) {
+      throw new Error("memory_id or memory_ids is required.");
+    }
+
+    const now = nowIso();
+    const updated: MemoryRecord[] = [];
+    const createdEdges: EdgeRecord[] = [];
+
+    for (const id of ids) {
+      await this.requireMemory(id);
+      if (mode === "digest") {
+        await this.applyDigestUpdates(id, input, now);
+        updated.push(await this.bumpCounter(id, "digest", sessionId, now));
+      } else {
+        updated.push(await this.bumpCounter(id, "apply", sessionId, now));
+      }
+    }
+
+    if (input.confidence) {
+      const confidence = requireConfidence(input.confidence);
+      for (const id of ids) {
+        await this.client.execute({
+          sql: `UPDATE memories SET confidence = ?, updated_at = ? WHERE id = ?`,
+          args: [confidence, now, id],
+        });
+      }
+    }
+
+    for (const edge of input.edges ?? []) {
+      const sourceId = edge.source_id ?? ids[0];
+      if (!sourceId) {
+        throw new Error("edge source_id is required when no memory_id is set.");
+      }
+      createdEdges.push(await this.insertEdge({ ...edge, source_id: sourceId }));
+      if (edge.relation === "contradicts") {
+        await this.markRefuted(edge.target_id, now);
+      }
+    }
+
+    if (mode === "apply" && input.applied_to_id) {
+      const sourceId = ids[0];
+      if (!sourceId) {
+        throw new Error("memory_id is required to record an applied_to edge.");
+      }
+      await this.requireMemory(input.applied_to_id);
+      createdEdges.push(
+        await this.insertEdge({
+          source_id: sourceId,
+          target_id: input.applied_to_id,
+          relation: "applied_to",
+          note: input.problem ?? "Applied to solve a problem",
+        }),
+      );
+    }
+
+    let synthesized: MemoryRecord | null = null;
+    if (input.synthesize) {
+      synthesized = await this.synthesizeIdea(input, ids, now, createdEdges);
+    }
+
+    const refreshed: MemoryRecord[] = [];
+    for (const memory of updated) {
+      refreshed.push(await this.requireMemory(memory.id));
+    }
+
+    return {
+      mode,
+      memories: refreshed,
+      edges: createdEdges,
+      synthesized,
+    };
+  }
+
+  /**
+   * Load one memory by id.
+   *
+   * @param id - Memory id.
+   * @returns Memory or null.
+   */
+  async getMemory(id: string): Promise<MemoryRecord | null> {
+    const result = await this.client.execute({
+      sql: "SELECT * FROM memories WHERE id = ?",
+      args: [id],
+    });
+    const row = result.rows[0];
+    return row ? rowToMemory(row) : null;
+  }
+
+  /**
+   * Load all edges incident to a memory.
+   *
+   * @param memoryId - Memory id.
+   * @returns Edges where the memory is source or target.
+   */
+  async getEdgesFor(memoryId: string): Promise<EdgeRecord[]> {
+    const result = await this.client.execute({
+      sql: "SELECT * FROM edges WHERE source_id = ? OR target_id = ?",
+      args: [memoryId, memoryId],
+    });
+    return result.rows.map(rowToEdge);
+  }
+
+  /**
+   * Compute live median strength across currently active memories.
+   *
+   * @returns Median strength, or 0 when no active memories exist.
+   */
+  async liveMedianStrength(): Promise<number> {
+    const result = await this.client.execute(
+      "SELECT * FROM memories WHERE status = 'active'",
+    );
+    const strengths = result.rows.map((row) =>
+      computeStrength(rowToMemory(row), this.config.weights),
+    );
+    return computeMedianStrength(strengths);
+  }
+
+  /**
+   * Search FTS or list memories when the query is empty, applying filters.
+   */
+  private async searchCandidates(
+    query: string,
+    input: RecallInput,
+  ): Promise<Array<MemoryRecord & { fts_rank?: number | null }>> {
+    const filters: string[] = [];
+    const args: InValue[] = [];
+    if (input.scope) {
+      filters.push("(m.scope = ? OR m.scope = ?)");
+      args.push(input.scope, DEFAULT_SCOPE);
+    }
+    if (input.kind) {
+      filters.push("m.kind = ?");
+      args.push(requireKind(input.kind));
+    }
+    if (input.domain) {
+      filters.push("m.domain = ?");
+      args.push(input.domain);
+    }
+    const where = filters.length > 0 ? `AND ${filters.join(" AND ")}` : "";
+    const match = toFtsMatchQuery(query);
+
+    if (match.length === 0) {
+      const result = await this.client.execute({
+        sql: `SELECT m.*, NULL AS fts_rank FROM memories m WHERE 1 = 1 ${where}`,
+        args,
+      });
+      return result.rows.map((row) =>
+        Object.assign(rowToMemory(row), { fts_rank: null }),
+      );
+    }
+
+    const result = await this.client.execute({
+      sql: `SELECT m.*, bm25(memories_fts) AS fts_rank
+            FROM memories_fts
+            JOIN memories m ON m.rowid = memories_fts.rowid
+            WHERE memories_fts MATCH ? ${where}`,
+      args: [match, ...args],
+    });
+    return result.rows.map((row) =>
+      Object.assign(rowToMemory(row), {
+        fts_rank: row.fts_rank === null ? null : Number(row.fts_rank),
+      }),
+    );
+  }
+
+  /**
+   * Decide whether a memory may appear in recall results.
+   */
+  private isVisible(
+    memory: MemoryRecord,
+    includeHistory: boolean,
+    includeRefuted: boolean,
+  ): boolean {
+    if (!includeHistory && (memory.status === "superseded" || memory.status === "archived")) {
+      return false;
+    }
+    if (!includeRefuted && memory.confidence === "refuted") {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Traverse 1–2 hops across mechanism nodes and cross-domain relations.
+   */
+  private async expandCrossDomain(seeds: MemoryRecord[]): Promise<{
+    memories: MemoryRecord[];
+    bridges: Map<string, BridgeExplanation[]>;
+  }> {
+    const found = new Map<string, MemoryRecord>();
+    const bridges = new Map<string, BridgeExplanation[]>();
+    const seedIds = new Set(seeds.map((memory) => memory.id));
+    let frontier = [...seeds];
+
+    for (let hop = CROSS_DOMAIN_MIN_HOPS; hop <= CROSS_DOMAIN_MAX_HOPS; hop += 1) {
+      const nextFrontier: MemoryRecord[] = [];
+      for (const node of frontier) {
+        const neighbors = await this.crossDomainNeighbors(node);
+        for (const neighbor of neighbors) {
+          if (seedIds.has(neighbor.memory.id) && hop === 1) {
+            // Still record the bridge explanation on the seed when useful.
+          }
+          const explanation = buildBridgeExplanation(node, neighbor, hop);
+          const existing = bridges.get(neighbor.memory.id) ?? [];
+          existing.push(explanation);
+          bridges.set(neighbor.memory.id, existing);
+
+          if (!found.has(neighbor.memory.id) && !seedIds.has(neighbor.memory.id)) {
+            found.set(neighbor.memory.id, neighbor.memory);
+            nextFrontier.push(neighbor.memory);
+          } else if (
+            neighbor.memory.kind === MECHANISM_KIND &&
+            !nextFrontier.some((item) => item.id === neighbor.memory.id)
+          ) {
+            nextFrontier.push(neighbor.memory);
+            found.set(neighbor.memory.id, neighbor.memory);
+          }
+        }
+      }
+      frontier = nextFrontier;
+    }
+
+    return { memories: [...found.values()], bridges };
+  }
+
+  /**
+   * Find neighbors reachable through mechanism nodes or cross-domain edges.
+   */
+  private async crossDomainNeighbors(node: MemoryRecord): Promise<
+    Array<{
+      memory: MemoryRecord;
+      relation: EdgeRecord["relation"] | "mechanism";
+      edge: EdgeRecord;
+    }>
+  > {
+    const edges = await this.getEdgesFor(node.id);
+    const neighbors: Array<{
+      memory: MemoryRecord;
+      relation: EdgeRecord["relation"] | "mechanism";
+      edge: EdgeRecord;
+    }> = [];
+
+    for (const edge of edges) {
+      const otherId = edge.source_id === node.id ? edge.target_id : edge.source_id;
+      const other = await this.getMemory(otherId);
+      if (!other) {
+        continue;
+      }
+      const crossRelation = CROSS_DOMAIN_RELATIONS.includes(
+        edge.relation as (typeof CROSS_DOMAIN_RELATIONS)[number],
+      );
+      const mechanismHop =
+        node.kind === MECHANISM_KIND || other.kind === MECHANISM_KIND;
+      if (!crossRelation && !mechanismHop) {
+        continue;
+      }
+      neighbors.push({
+        memory: other,
+        relation: mechanismHop && !crossRelation ? "mechanism" : edge.relation,
+        edge,
+      });
+    }
+    return neighbors;
+  }
+
+  /**
+   * Apply digest-mode summary / takeaway updates.
+   */
+  private async applyDigestUpdates(
+    id: string,
+    input: DigestInput,
+    now: string,
+  ): Promise<void> {
+    const summary = optionalTrimmed(input.summary) ?? optionalTrimmed(input.takeaways);
+    if (!summary) {
+      return;
+    }
+    await this.client.execute({
+      sql: `UPDATE memories SET summary = ?, updated_at = ? WHERE id = ?`,
+      args: [summary, now, id],
+    });
+  }
+
+  /**
+   * Persist a synthesized candidate idea and link it to parent concepts.
+   */
+  private async synthesizeIdea(
+    input: DigestInput,
+    sourceIds: string[],
+    now: string,
+    createdEdges: EdgeRecord[],
+  ): Promise<MemoryRecord> {
+    const spec = input.synthesize;
+    if (!spec) {
+      throw new Error("synthesize payload is required.");
+    }
+    const saved = await this.save({
+      title: spec.title,
+      content: spec.content,
+      summary: spec.summary,
+      kind: IDEA_KIND,
+      status: CANDIDATE_STATUS,
+      domain: spec.domain,
+      scope: spec.scope,
+      confidence: "unverified",
+    });
+
+    const parentIds = spec.parent_ids.length > 0 ? spec.parent_ids : sourceIds;
+    for (const parentId of parentIds) {
+      const parent = await this.requireMemory(parentId);
+      const relation =
+        parent.kind === MECHANISM_KIND ? "mechanism_bridge" : "inspires";
+      createdEdges.push(
+        await this.insertEdge({
+          source_id: parentId,
+          target_id: saved.memory.id,
+          relation,
+          note: "Cross-domain synthesis",
+        }),
+      );
+    }
+    void now;
+    return saved.memory;
+  }
+
+  /**
+   * Increment a counter by at most +1 for the given session_id.
+   */
+  private async bumpCounter(
+    id: string,
+    counter: MemoryCounter,
+    sessionId: string,
+    now: string,
+  ): Promise<MemoryRecord> {
+    const memory = await this.requireMemory(id);
+    const lastSession = lastSessionFor(memory, counter);
+    if (lastSession === sessionId) {
+      return memory;
+    }
+
+    const countColumn = countColumnFor(counter);
+    const sessionColumn = sessionColumnFor(counter);
+    const timestampColumn = timestampColumnFor(counter);
+    await this.client.execute({
+      sql: `UPDATE memories
+            SET ${countColumn} = ${countColumn} + ?,
+                ${sessionColumn} = ?,
+                ${timestampColumn} = ?,
+                updated_at = ?
+            WHERE id = ?`,
+      args: [COUNTER_INCREMENT_PER_SESSION, sessionId, now, now, id],
+    });
+    return this.requireMemory(id);
+  }
+
+  /**
+   * Insert an edge row.
+   */
+  private async insertEdge(input: EdgeInput & { source_id: string }): Promise<EdgeRecord> {
+    const sourceId = requireNonEmptyString(input.source_id, "source_id");
+    const targetId = requireNonEmptyString(input.target_id, "target_id");
+    const relation = requireRelation(input.relation);
+    await this.requireMemory(sourceId);
+    await this.requireMemory(targetId);
+    const id = randomUUID();
+    const createdAt = nowIso();
+    const weight = input.weight ?? DEFAULT_EDGE_WEIGHT;
+    const note = optionalTrimmed(input.note);
+    await this.client.execute({
+      sql: `INSERT INTO edges (id, source_id, target_id, relation, weight, note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [id, sourceId, targetId, relation, weight, note, createdAt],
+    });
+    return {
+      id,
+      source_id: sourceId,
+      target_id: targetId,
+      relation,
+      weight,
+      note,
+      created_at: createdAt,
+    };
+  }
+
+  /**
+   * Mark a memory as refuted after a contradiction.
+   */
+  private async markRefuted(id: string, now: string): Promise<void> {
+    await this.requireMemory(id);
+    await this.client.execute({
+      sql: `UPDATE memories SET confidence = 'refuted', updated_at = ? WHERE id = ?`,
+      args: [now, id],
+    });
+  }
+
+  /**
+   * Load a memory or throw when it is missing.
+   */
+  private async requireMemory(id: string): Promise<MemoryRecord> {
+    const memory = await this.getMemory(id);
+    if (!memory) {
+      throw new Error(`Memory ${id} was not found.`);
+    }
+    return memory;
+  }
+}
+
+/**
+ * Current UTC timestamp in ISO-8601 form.
+ *
+ * @returns ISO timestamp.
+ */
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+/**
+ * Trim an optional string, returning null when empty.
+ */
+function optionalTrimmed(value: string | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+/**
+ * Serialize optional metadata to JSON text.
+ */
+function serializeMetadata(
+  value: string | Record<string, unknown> | undefined,
+): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Collect unique memory ids from digest input.
+ */
+function collectMemoryIds(input: DigestInput): string[] {
+  const ids = new Set<string>();
+  if (input.memory_id) {
+    ids.add(input.memory_id);
+  }
+  for (const id of input.memory_ids ?? []) {
+    ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
+ * Read the last session id for a counter.
+ */
+function lastSessionFor(memory: MemoryRecord, counter: MemoryCounter): string | null {
+  if (counter === "visit") {
+    return memory.last_visit_session_id;
+  }
+  if (counter === "digest") {
+    return memory.last_digest_session_id;
+  }
+  return memory.last_apply_session_id;
+}
+
+/**
+ * Map a counter name to its count column.
+ */
+function countColumnFor(counter: MemoryCounter): string {
+  if (counter === "visit") {
+    return "visit_count";
+  }
+  if (counter === "digest") {
+    return "digested_count";
+  }
+  return "applied_count";
+}
+
+/**
+ * Map a counter name to its last-session column.
+ */
+function sessionColumnFor(counter: MemoryCounter): string {
+  if (counter === "visit") {
+    return "last_visit_session_id";
+  }
+  if (counter === "digest") {
+    return "last_digest_session_id";
+  }
+  return "last_apply_session_id";
+}
+
+/**
+ * Map a counter name to its last-timestamp column.
+ */
+function timestampColumnFor(counter: MemoryCounter): string {
+  if (counter === "visit") {
+    return "last_visited_at";
+  }
+  if (counter === "digest") {
+    return "last_digested_at";
+  }
+  return "last_applied_at";
+}
+
+/**
+ * Read an attached FTS rank from a search candidate.
+ */
+function memoryFtsRank(
+  memory: MemoryRecord & { fts_rank?: number | null },
+): number | null {
+  return memory.fts_rank ?? null;
+}
+
+/**
+ * Sort by live strength descending, then by FTS rank (lower bm25 is better).
+ */
+function compareRanked(
+  left: { strength: number; fts_rank: number | null },
+  right: { strength: number; fts_rank: number | null },
+): number {
+  if (right.strength !== left.strength) {
+    return right.strength - left.strength;
+  }
+  const leftRank = left.fts_rank ?? 0;
+  const rightRank = right.fts_rank ?? 0;
+  return leftRank - rightRank;
+}
+
+/**
+ * Take top_k ranked memories, then append matching cold-start and pinned
+ * memories that would otherwise be hidden by the cutoff.
+ */
+function selectWithColdStartAndPinned<T extends { memory: MemoryRecord }>(
+  ranked: T[],
+  topK: number,
+): T[] {
+  const selected = ranked.slice(0, topK);
+  const selectedIds = new Set(selected.map((item) => item.memory.id));
+  for (const item of ranked) {
+    if (selectedIds.has(item.memory.id)) {
+      continue;
+    }
+    const coldStart = item.memory.visit_count <= COLD_START_MAX_VISIT_COUNT;
+    const pinned = item.memory.pinned === PINNED_TRUE;
+    if (coldStart || pinned) {
+      selected.push(item);
+      selectedIds.add(item.memory.id);
+    }
+  }
+  return selected;
+}
+
+/**
+ * Build a human-readable explanation of a cross-domain hop.
+ */
+function buildBridgeExplanation(
+  from: MemoryRecord,
+  neighbor: {
+    memory: MemoryRecord;
+    relation: EdgeRecord["relation"] | "mechanism";
+  },
+  hops: number,
+): BridgeExplanation {
+  const viaMechanism =
+    from.kind === MECHANISM_KIND
+      ? from
+      : neighbor.memory.kind === MECHANISM_KIND
+        ? neighbor.memory
+        : null;
+  const fromDomain = from.domain ?? "unknown";
+  const toDomain = neighbor.memory.domain ?? "unknown";
+  const viaText = viaMechanism
+    ? `shared mechanism "${viaMechanism.title}"`
+    : `relation ${neighbor.relation}`;
+  return {
+    hops,
+    from_id: from.id,
+    from_title: from.title,
+    from_domain: from.domain,
+    via_id: viaMechanism?.id ?? null,
+    via_title: viaMechanism?.title ?? null,
+    relation: neighbor.relation,
+    explanation: `Mapped ${fromDomain} concept "${from.title}" to ${toDomain} concept "${neighbor.memory.title}" via ${viaText}.`,
+  };
+}
