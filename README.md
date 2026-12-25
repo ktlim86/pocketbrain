@@ -8,6 +8,15 @@ PocketBrain is a lightweight, SQLite-first and Turso-compatible Second Brain Mod
 
 Agents talk to PocketBrain through six MCP tools: `brain_save`, `brain_recall`, `brain_digest`, `brain_link`, `brain_apply`, and `brain_forget`. The same codebase runs against a local SQLite file or a remote Turso database.
 
+## How PocketBrain Works
+
+Core learning loop:
+
+`Save` (raw info + citations) → `Digest` (extract the meat) → `Link` (connect concepts + candidate ideas) → `Apply` (use on real problems)
+
+- **Recall** pulls relevant memories and citations at any step.
+- **Forget** is the manual cleanup step. Soft-archive or hard-delete outdated, wrong, or unneeded records, either as specific records or as a confirmed forget-all.
+
 ## Architecture
 
 ```
