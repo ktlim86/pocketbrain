@@ -9,7 +9,7 @@ Version: 1.0 (2026-12-25)
 
 Use PocketBrain as the agent's durable second brain. Call the MCP tools; do not invent a parallel memory store.
 
-If PocketBrain is not configured yet, run the `pocketbrain-init` skill first. To inspect or change ranking and database settings later, run the `pocketbrain-config` skill.
+If PocketBrain is not configured yet, or if ranking and database settings need to change later, run the `config` skill.
 
 ## When to call `brain_save`
 

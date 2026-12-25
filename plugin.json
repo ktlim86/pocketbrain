@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pocketbrain",
   "version": "1.0.0",
-  "description": "Pocket-size second brain MCP plugin for AI assistant and coding agents.",
+  "description": "Pocket-size second brain MCP plugin with pocketbrain usage and config skills.",
   "author": {
     "name": "PocketBrain"
   },

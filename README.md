@@ -196,16 +196,16 @@ External datasets download on demand; see `tests/external-benchmarks/README.md`.
 
 Runtime: Node.js 20+ and npm.
 
-### Quick start with the `pocketbrain-init` skill
+### Quick start with the `config` skill
 
 1. Clone this repository, then `npm install && npm run build`.
-2. Ask your agent to run the **`pocketbrain-init`** skill (`skills/pocketbrain-init/SKILL.md`).
+2. Ask your agent to run the **`config`** skill (`skills/config/SKILL.md`).
 3. The skill asks you to choose:
    - local SQLite (`file:./pocketbrain.db`) or Turso (`libsql://...`)
    - locked `pocketbrain.config.json` defaults, or custom weights / recall values
 4. It writes safe config, shows the MCP snippet for your agent, and smoke-tests `brain_save` + `brain_recall`.
 
-Day-to-day tool use: `skills/pocketbrain/SKILL.md` (the root `SKILL.md` is the same core usage skill). Later setting changes: `skills/pocketbrain-config/SKILL.md`.
+Day-to-day tool use: `skills/pocketbrain/SKILL.md` (the root `SKILL.md` is the same core usage skill). Later setting changes stay in the same `config` skill: inspect current values versus defaults, switch SQLite ↔ Turso, tune weights or recall, or reset to defaults.
 
 ### Build from a git clone
 
@@ -277,8 +277,7 @@ This repository is an installable plugin for multiple agents:
 | `.claude-plugin/marketplace.json` | Claude Code marketplace entry |
 | `.mcp.json` and `mcp.json` | stdio MCP server config |
 | `skills/pocketbrain/` | Core usage skill |
-| `skills/pocketbrain-init/` | First-time setup skill |
-| `skills/pocketbrain-config/` | Inspect / edit / reset config skill |
+| `skills/config/` | First-time setup and later config edits |
 
 ### Agent install snippets
 
@@ -554,4 +553,4 @@ Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP 
 
 Current version: **1.0.0**
 
-- **1.0.0** — PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, and the `pocketbrain-init` / `pocketbrain-config` skills.
+- **1.0.0** — PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, and the `config` skill for setup and later edits.

@@ -6,8 +6,7 @@ const ROOT = process.cwd();
 const EXPECTED_VERSION = "1.0.0";
 const SKILL_DIRS = [
   "skills/pocketbrain/SKILL.md",
-  "skills/pocketbrain-init/SKILL.md",
-  "skills/pocketbrain-config/SKILL.md",
+  "skills/config/SKILL.md",
 ] as const;
 
 const JSON_MANIFESTS = [
@@ -104,16 +103,18 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     }
     expect(existsSync(join(ROOT, "SKILL.md"))).toBe(true);
     expect(existsSync(join(ROOT, "mcp.json"))).toBe(true);
+    expect(existsSync(join(ROOT, "skills/pocketbrain-init"))).toBe(false);
+    expect(existsSync(join(ROOT, "skills/pocketbrain-config"))).toBe(false);
   });
 
-  it("registers pocketbrain, pocketbrain-init, and pocketbrain-config skills with frontmatter", () => {
-    const expectedNames = ["pocketbrain", "pocketbrain-init", "pocketbrain-config"];
+  it("registers the pocketbrain and config skills with frontmatter", () => {
+    const expectedNames = ["pocketbrain", "config"];
     for (const [index, skillPath] of SKILL_DIRS.entries()) {
       const text = readText(skillPath);
       expect(text.startsWith("---\n")).toBe(true);
       expect(text).toContain(`name: ${expectedNames[index]}`);
       expect(text).toMatch(/^description: .+/m);
-      expect(text).toContain("Version: 1.0");
+      expect(text).toMatch(/^Version: 1\.\d+/m);
       expect(text).toContain("## Change log");
     }
   });
