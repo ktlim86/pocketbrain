@@ -1,0 +1,11 @@
+{
+  "name": "pocketbrain",
+  "version": "1.0.0",
+  "description": "PocketBrain second-brain MCP server for Claude Code.",
+  "mcpServers": {
+    "pocketbrain": {
+      "command": "npx",
+      "args": ["pocketbrain-mcp"]
+    }
+  }
+}

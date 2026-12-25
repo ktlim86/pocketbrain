@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pocketbrain": {
+      "command": "npx",
+      "args": ["pocketbrain-mcp"]
+    }
+  }
+}
