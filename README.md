@@ -72,7 +72,7 @@ PocketBrain keeps five tables. v1.0.0 databases stay compatible: existing `memor
 
 ### Memory and live strength
 
-PocketBrain does not apply static decay or fade thresholds. Strength is computed live from raw counters:
+Strength is computed live from raw counters:
 
 ```
 strength = w_apply * ln(1 + applied_count) + w_digest * ln(1 + digested_count) + w_visit * ln(1 + visit_count)
