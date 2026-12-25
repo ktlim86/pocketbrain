@@ -78,7 +78,7 @@ npm run eval
 npm run build
 ```
 
-Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP MCP servers. `npm run eval` runs the 12-domain real-corpus benchmark (Recall@5, MRR, cross-domain precision, leakage, and 1,000-row latency). `npm run bench:external` is an opt-in runner for SCAR, SciFact, and LongMemEval-S; see `tests/external-benchmarks/README.md`.
+Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP MCP servers. `npm run eval` runs the 12-domain real-corpus benchmark (Recall@5, MRR, cross-domain precision, leakage, and 1,000-row latency). `npm run bench:external` is an opt-in runner for SCAR, SciFact (including nDCG@10), LongMemEval-S, and LoCoMo pure retrieval (`--dataset locomo`); see `tests/external-benchmarks/README.md`.
 
 ## Release Version
 

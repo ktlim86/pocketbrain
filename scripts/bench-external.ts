@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Opt-in external benchmark runner for SCAR, BEIR SciFact, and LongMemEval-S.
- * Datasets are downloaded into a gitignored cache and never committed.
+ * Opt-in external benchmark runner for SCAR, BEIR SciFact, LongMemEval-S, and LoCoMo.
+ * Datasets are downloaded into the gitignored `.bench-cache/` directory and never committed.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,11 +9,18 @@ import { join } from "node:path";
 import { PocketBrain } from "../src/brain.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import {
+  ensureLocomoDataset,
   ensureLongMemEvalDataset,
   ensureScarDataset,
   ensureSciFactDataset,
   readText,
 } from "../tests/external-benchmarks/download.js";
+import {
+  evaluateLocomo,
+  LOCOMO_CATEGORY_NAMES,
+  parseLocomoDataset,
+  type LocomoMetricBlock,
+} from "../tests/external-benchmarks/locomo.js";
 import {
   evaluateLongMemEval,
   parseLongMemEval,
@@ -31,11 +38,12 @@ import {
   parseSciFactQueries,
 } from "../tests/external-benchmarks/scifact.js";
 
-type DatasetName = "scar" | "scifact" | "longmemeval" | "all";
+type DatasetName = "scar" | "scifact" | "longmemeval" | "locomo" | "all";
 
 interface CliOptions {
   dataset: DatasetName;
-  limit: number;
+  /** Undefined means the dataset default: full SciFact/LoCoMo, 100 otherwise. */
+  limit?: number;
   downloadOnly: boolean;
   input?: string;
 }
@@ -57,6 +65,8 @@ async function main(): Promise<void> {
       await runScar(options);
     } else if (dataset === "scifact") {
       await runSciFact(options);
+    } else if (dataset === "locomo") {
+      await runLocomo(options);
     } else {
       await runLongMemEval(options);
     }
@@ -76,7 +86,11 @@ async function runScar(options: CliOptions): Promise<void> {
   const fixture = await openTempBrain();
   try {
     await ingestScar(fixture.brain, records);
-    const result = await evaluateScar(fixture.brain, records, options.limit);
+    const result = await evaluateScar(
+      fixture.brain,
+      records,
+      options.limit ?? DEFAULT_LIMIT,
+    );
     console.log("=== SCAR ===");
     console.log(`analogies=${result.analogies}`);
     console.log(`Recall@5=${result.recallAt5.toFixed(3)}`);
@@ -88,6 +102,7 @@ async function runScar(options: CliOptions): Promise<void> {
 
 /**
  * Download and optionally evaluate BEIR SciFact.
+ * Omitting --limit scores all 300 held-out test claims.
  */
 async function runSciFact(options: CliOptions): Promise<void> {
   const dir = await ensureSciFactDataset(options.input);
@@ -100,19 +115,29 @@ async function runSciFact(options: CliOptions): Promise<void> {
   const qrels = parseSciFactQrels(readText(join(dir, "qrels", "test.tsv")));
   const fixture = await openTempBrain();
   try {
+    console.error(`SciFact ingesting ${docs.length} abstracts`);
     await ingestSciFact(fixture.brain, docs);
+    const limit = options.limit ?? Number.POSITIVE_INFINITY;
     const result = await evaluateSciFact(
       fixture.brain,
       queries,
       qrels,
-      options.limit,
+      limit,
     );
     console.log("=== SciFact ===");
+    console.log(`corpus=${result.corpusSize}`);
     console.log(`queries=${result.queries}`);
     console.log(`Recall@5=${result.recallAt5.toFixed(3)}`);
     console.log(`Recall@10=${result.recallAt10.toFixed(3)}`);
     console.log(`MRR=${result.mrr.toFixed(3)}`);
+    console.log(`nDCG@10=${result.ndcgAt10.toFixed(3)}`);
     console.log(`median latency ms=${result.medianLatencyMs.toFixed(2)}`);
+    console.log(
+      "SciFact Recall@K is Any-Relevant Hit@K (1 if any judged abstract is in the top-K).",
+    );
+    console.log(
+      "nDCG@10 uses linear gain matching pytrec_eval ndcg_cut, comparable to BEIR BM25 nDCG@10 = 0.665–0.679.",
+    );
   } finally {
     fixture.close();
   }
@@ -131,7 +156,7 @@ async function runLongMemEval(options: CliOptions): Promise<void> {
   const result = await evaluateLongMemEval(
     async () => openTempBrain(),
     records,
-    options.limit,
+    options.limit ?? DEFAULT_LIMIT,
   );
   console.log("=== LongMemEval-S ===");
   console.log(`questions=${result.questions}`);
@@ -141,6 +166,64 @@ async function runLongMemEval(options: CliOptions): Promise<void> {
   );
   console.log(`abstention accuracy=${result.abstentionAccuracy.toFixed(3)}`);
   console.log(`median latency ms=${result.medianLatencyMs.toFixed(2)}`);
+}
+
+/**
+ * Download and optionally evaluate LoCoMo pure retrieval.
+ * Omitting --limit scores all 10 conversations.
+ */
+async function runLocomo(options: CliOptions): Promise<void> {
+  const path = await ensureLocomoDataset(options.input);
+  console.log(`LoCoMo dataset: ${path}`);
+  if (options.downloadOnly) {
+    return;
+  }
+  const conversations = parseLocomoDataset(readText(path));
+  const conversationLimit = options.limit ?? Number.POSITIVE_INFINITY;
+  const result = await evaluateLocomo(
+    async () => openTempBrain(),
+    conversations,
+    conversationLimit,
+  );
+  console.log("=== LoCoMo pure retrieval ===");
+  console.log(
+    "This measures retrieval only (zero LLM calls). It is not comparable to Mem0 / Mnemosyne / Zep end-to-end LLM QA judge scores.",
+  );
+  console.log(
+    "Each conversation is isolated in its own SQLite database. Dialogue turns are stored; QA answers are never ingested.",
+  );
+  console.log(
+    "Recall@K = All-Evidence Recall@K = fraction of required evidence dia_ids found in the top-K.",
+  );
+  console.log(
+    "Any-Evidence Hit@K = 1 if at least one required evidence dia_id appears in the top-K.",
+  );
+  console.log(`conversations=${result.conversations}`);
+  console.log(`turns_ingested=${result.turnsIngested}`);
+  printLocomoBlock(
+    "overall non-adversarial (categories 1-4)",
+    result.overallNonAdversarial,
+  );
+  for (const category of [1, 2, 3, 4, 5]) {
+    const name = LOCOMO_CATEGORY_NAMES[category] ?? `Category ${category}`;
+    printLocomoBlock(`category ${category} (${name})`, result.byCategory[category]!);
+  }
+}
+
+/**
+ * Print one LoCoMo metric block.
+ */
+function printLocomoBlock(label: string, block: LocomoMetricBlock): void {
+  console.log(`--- ${label} ---`);
+  console.log(`questions=${block.questions}`);
+  console.log(`Recall@5=${block.recallAt5.toFixed(3)}`);
+  console.log(`Recall@10=${block.recallAt10.toFixed(3)}`);
+  console.log(`Recall@20=${block.recallAt20.toFixed(3)}`);
+  console.log(`Any-Evidence Hit@5=${block.anyEvidenceHitAt5.toFixed(3)}`);
+  console.log(`Any-Evidence Hit@10=${block.anyEvidenceHitAt10.toFixed(3)}`);
+  console.log(`Any-Evidence Hit@20=${block.anyEvidenceHitAt20.toFixed(3)}`);
+  console.log(`MRR=${block.mrr.toFixed(3)}`);
+  console.log(`median latency ms=${block.medianLatencyMs.toFixed(2)}`);
 }
 
 /**
@@ -171,7 +254,6 @@ async function openTempBrain(): Promise<{
 function parseArgs(argv: string[]): CliOptions {
   const options: CliOptions = {
     dataset: "all",
-    limit: DEFAULT_LIMIT,
     downloadOnly: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -182,9 +264,10 @@ function parseArgs(argv: string[]): CliOptions {
         value !== "scar" &&
         value !== "scifact" &&
         value !== "longmemeval" &&
+        value !== "locomo" &&
         value !== "all"
       ) {
-        throw new Error("--dataset must be scar|scifact|longmemeval|all");
+        throw new Error("--dataset must be scar|scifact|longmemeval|locomo|all");
       }
       options.dataset = value;
       index += 1;
@@ -218,7 +301,8 @@ function parseArgs(argv: string[]): CliOptions {
  * Print CLI usage.
  */
 function printHelp(): void {
-  console.log(`Usage: npm run bench:external -- --dataset scar|scifact|longmemeval|all [--limit 100] [--download-only] [--input <path>]`);
+  console.log(`Usage: npm run bench:external -- --dataset scar|scifact|longmemeval|locomo|all [--limit N] [--download-only] [--input <path>]`);
+  console.log("SciFact and LoCoMo score the full dataset when --limit is omitted.");
 }
 
 main().catch((error: unknown) => {

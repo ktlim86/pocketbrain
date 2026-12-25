@@ -69,3 +69,82 @@ export function median(values: number[]): number {
   }
   return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
+
+/**
+ * Standard Recall@K: fraction of required relevant ids found in the first k ranks.
+ *
+ * @param rankedIds - Retrieved ids in rank order.
+ * @param relevantIds - Ground-truth relevant ids.
+ * @param k - Cutoff.
+ * @returns Value in [0, 1], or 0 when there are no relevant ids.
+ */
+export function fractionRecallAtK(
+  rankedIds: string[],
+  relevantIds: Iterable<string>,
+  k: number,
+): number {
+  const relevant = uniqueIds(relevantIds);
+  if (relevant.size === 0) {
+    return 0;
+  }
+  const retrieved = new Set(rankedIds.slice(0, k));
+  let hits = 0;
+  for (const id of relevant) {
+    if (retrieved.has(id)) {
+      hits += 1;
+    }
+  }
+  return hits / relevant.size;
+}
+
+/**
+ * nDCG@K using linear gain, matching pytrec_eval / trec_eval `ndcg_cut`
+ * (the tool BEIR uses for published SciFact nDCG@10).
+ *
+ * DCG  = Σ rel_i / log2(i + 2) for i in 0..k-1
+ * IDCG = the same sum over relevance grades sorted descending
+ * nDCG = DCG / IDCG, or 0 when IDCG is 0
+ *
+ * SciFact qrels are binary, so linear and exponential gain coincide.
+ *
+ * @param rankedIds - Retrieved ids in rank order.
+ * @param relevance - Map of id → relevance grade. Missing ids score 0.
+ * @param k - Cutoff.
+ * @returns Normalized DCG in [0, 1].
+ */
+export function ndcgAtK(
+  rankedIds: string[],
+  relevance: ReadonlyMap<string, number>,
+  k: number,
+): number {
+  const cutoff = Math.max(0, k);
+  let dcg = 0;
+  for (let index = 0; index < cutoff; index += 1) {
+    const grade = relevance.get(rankedIds[index] ?? "") ?? 0;
+    if (grade > 0) {
+      dcg += grade / Math.log2(index + 2);
+    }
+  }
+  const idealGrades = [...relevance.values()]
+    .filter((grade) => grade > 0)
+    .sort((left, right) => right - left)
+    .slice(0, cutoff);
+  let idcg = 0;
+  for (let index = 0; index < idealGrades.length; index += 1) {
+    idcg += (idealGrades[index] ?? 0) / Math.log2(index + 2);
+  }
+  if (idcg === 0) {
+    return 0;
+  }
+  return dcg / idcg;
+}
+
+/**
+ * Deduplicate ids while preserving insertion order.
+ *
+ * @param ids - Candidate ids.
+ * @returns Unique id set.
+ */
+function uniqueIds(ids: Iterable<string>): Set<string> {
+  return new Set(ids);
+}
