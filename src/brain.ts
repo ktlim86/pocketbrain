@@ -15,6 +15,15 @@ import {
   MECHANISM_KIND,
   PINNED_TRUE,
 } from "./constants.js";
+import {
+  assertVerifiedAllowed,
+  attachCitations,
+  countAuthoritativeCitations,
+  deleteCitationsForMemory,
+  incomingHasAuthoritativeCitation,
+  loadCitationsForMemories,
+  loadCitationsForMemory,
+} from "./citations.js";
 import { loadConfig } from "./config.js";
 import { openDatabase, rowToEdge, rowToMemory } from "./db.js";
 import { toFtsMatchQuery } from "./fts.js";
@@ -31,11 +40,20 @@ import {
   computeStrength,
 } from "./strength.js";
 import type {
+  ApplyInput,
+  ApplyResult,
+  AppliedMemory,
   BridgeExplanation,
+  CitationInput,
   DigestInput,
   DigestResult,
   EdgeInput,
   EdgeRecord,
+  ForgetInput,
+  ForgetResult,
+  LinkedCitation,
+  LinkInput,
+  LinkResult,
   MemoryCounter,
   MemoryRecord,
   PocketBrainConfig,
@@ -44,11 +62,12 @@ import type {
   RecalledMemory,
   SaveMemoryInput,
   SaveResult,
+  SynthesizeIdeaInput,
 } from "./types.js";
 import {
   normalizePinned,
+  optionalIsoTimestamp,
   requireConfidence,
-  requireDigestMode,
   requireKind,
   requireNonEmptyString,
   requireRelation,
@@ -56,7 +75,7 @@ import {
 } from "./validate.js";
 
 /**
- * PocketBrain service: save, recall, and digest memories against SQLite/Turso.
+ * PocketBrain service: save, recall, digest, link, apply, and forget memories.
  */
 export class PocketBrain {
   readonly config: PocketBrainConfig;
@@ -93,8 +112,8 @@ export class PocketBrain {
   /**
    * Save a new memory, optionally superseding an older row and creating edges.
    *
-   * @param input - Memory fields and optional graph links.
-   * @returns Saved memory, superseded predecessor, and created edges.
+   * @param input - Memory fields, optional citations, and optional graph links.
+   * @returns Saved memory, linked citations, superseded predecessor, and edges.
    */
   async save(input: SaveMemoryInput): Promise<SaveResult> {
     const now = nowIso();
@@ -112,6 +131,11 @@ export class PocketBrain {
     const domain = optionalTrimmed(input.domain);
     const metadataJson = serializeMetadata(input.metadata_json);
     const supersedesId = optionalTrimmed(input.supersedes_id);
+    const validTo = optionalIsoTimestamp(input.valid_to, "valid_to");
+
+    if (confidence === "verified") {
+      await assertVerifiedAllowed(this.client, null, input.citations);
+    }
 
     let superseded: MemoryRecord | null = null;
     if (supersedesId) {
@@ -124,9 +148,9 @@ export class PocketBrain {
     await this.client.execute({
       sql: `INSERT INTO memories (
         id, title, content, summary, kind, domain, scope, status, confidence, pinned,
-        visit_count, digested_count, applied_count, valid_from, supersedes_id,
+        visit_count, digested_count, applied_count, valid_from, valid_to, supersedes_id,
         created_at, updated_at, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?)`,
       args: [
         id,
         title,
@@ -139,12 +163,15 @@ export class PocketBrain {
         confidence,
         pinned,
         now,
+        validTo,
         supersedesId,
         now,
         now,
         metadataJson,
       ],
     });
+
+    const citations = await attachCitations(this.client, id, input.citations, now);
 
     const createdEdges: EdgeRecord[] = [];
     if (supersedesId && superseded) {
@@ -178,7 +205,7 @@ export class PocketBrain {
     }
 
     const memory = await this.requireMemory(id);
-    return { memory, superseded, edges: createdEdges };
+    return { memory, citations, superseded, edges: createdEdges };
   }
 
   /**
@@ -196,10 +223,17 @@ export class PocketBrain {
       throw new Error("top_k must be a positive integer.");
     }
 
+    const now = nowIso();
     const medianStrength = await this.liveMedianStrength();
     const candidates = await this.searchCandidates(query, input, topK);
     const visible = candidates.filter((memory) =>
-      this.isVisible(memory, input.include_history === true, input.include_refuted === true),
+      this.isVisible(
+        memory,
+        input.include_history === true,
+        input.include_refuted === true,
+        input.verified_only === true,
+        now,
+      ),
     );
     const hasTextQuery = toFtsMatchQuery(query).length > 0;
 
@@ -233,6 +267,8 @@ export class PocketBrain {
               extra.memory,
               input.include_history === true,
               input.include_refuted === true,
+              input.verified_only === true,
+              now,
             )
           ) {
             const strength = computeStrength(extra.memory, this.config.weights);
@@ -253,7 +289,6 @@ export class PocketBrain {
       }
     }
 
-    const now = nowIso();
     const memories: Array<RecalledMemory & { score: number }> = [];
     const bumpedById = new Map<string, { memory: MemoryRecord; strength: number }>();
     for (const item of selected) {
@@ -277,6 +312,11 @@ export class PocketBrain {
       );
     }
 
+    const citationsById = await loadCitationsForMemories(
+      this.client,
+      selected.map((item) => item.memory.id),
+    );
+
     for (const item of selected) {
       const bumped = bumpedById.get(item.memory.id);
       if (!bumped) {
@@ -291,12 +331,16 @@ export class PocketBrain {
               this.config.recall.strength_boost,
             )
           : this.rankScore(hasTextQuery, item.fts_rank, bumped.strength);
+      const citations = citationsById.get(bumped.memory.id) ?? [];
       memories.push({
         ...bumped.memory,
         strength: bumped.strength,
         relative_strength: computeRelativeStrength(bumped.strength, medianStrength),
         fts_rank: item.fts_rank,
         bridges: bridgesById.get(bumped.memory.id) ?? [],
+        citations,
+        authoritative_citation_count: citations.filter((citation) => citation.authoritative)
+          .length,
         score,
       });
     }
@@ -312,13 +356,12 @@ export class PocketBrain {
   }
 
   /**
-   * Digest, verify, apply, link, or synthesize memories.
+   * Distill raw saved memories into takeaways, optional content, and citations.
    *
-   * @param input - Digest or apply payload.
-   * @returns Updated memories, created edges, and optional synthesized idea.
+   * @param input - Digest payload.
+   * @returns Updated memories and a transparency receipt.
    */
   async digest(input: DigestInput): Promise<DigestResult> {
-    const mode = requireDigestMode(input.mode);
     const sessionId = requireNonEmptyString(input.session_id, "session_id");
     const ids = collectMemoryIds(input);
     if (ids.length === 0) {
@@ -326,29 +369,60 @@ export class PocketBrain {
     }
 
     const now = nowIso();
-    const updated: MemoryRecord[] = [];
-    const createdEdges: EdgeRecord[] = [];
+    const confidence = input.confidence ? requireConfidence(input.confidence) : undefined;
 
     for (const id of ids) {
       await this.requireMemory(id);
-      if (mode === "digest") {
-        await this.applyDigestUpdates(id, input, now);
-        updated.push(await this.bumpCounter(id, "digest", sessionId, now));
-      } else {
-        updated.push(await this.bumpCounter(id, "apply", sessionId, now));
+      await attachCitations(this.client, id, input.citations, now);
+      if (confidence === "verified") {
+        await assertVerifiedAllowed(this.client, id, input.citations);
       }
-    }
-
-    if (input.confidence) {
-      const confidence = requireConfidence(input.confidence);
-      for (const id of ids) {
+      await this.applyDigestUpdates(id, input, now);
+      if (confidence) {
         await this.client.execute({
           sql: `UPDATE memories SET confidence = ?, updated_at = ? WHERE id = ?`,
           args: [confidence, now, id],
         });
       }
+      await this.bumpCounter(id, "digest", sessionId, now);
     }
 
+    const memories: MemoryRecord[] = [];
+    const receipt: DigestResult["receipt"] = [];
+    for (const id of ids) {
+      const memory = await this.requireMemory(id);
+      memories.push(memory);
+      receipt.push({
+        id: memory.id,
+        title: memory.title,
+        content: memory.content,
+        summary: memory.summary,
+        confidence: memory.confidence,
+        authoritative_citation_count: await countAuthoritativeCitations(this.client, id),
+      });
+    }
+
+    return { memories, receipt };
+  }
+
+  /**
+   * Link existing memories with edges and optionally propose a candidate idea.
+   *
+   * @param input - Link payload.
+   * @returns Linked memories, created edges, optional synthesis, and receipt.
+   */
+  async link(input: LinkInput): Promise<LinkResult> {
+    const ids = collectMemoryIds(input);
+    if (ids.length === 0 && !input.synthesize) {
+      throw new Error("memory_id, memory_ids, or synthesize is required.");
+    }
+
+    const now = nowIso();
+    for (const id of ids) {
+      await this.requireMemory(id);
+    }
+
+    const createdEdges: EdgeRecord[] = [];
     for (const edge of input.edges ?? []) {
       const sourceId = edge.source_id ?? ids[0];
       if (!sourceId) {
@@ -360,7 +434,76 @@ export class PocketBrain {
       }
     }
 
-    if (mode === "apply" && input.applied_to_id) {
+    let synthesized: MemoryRecord | null = null;
+    if (input.synthesize) {
+      synthesized = await this.synthesizeIdea(input.synthesize, ids, createdEdges);
+    }
+
+    const receiptMemories: MemoryRecord[] = [];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      const memory = await this.requireMemory(id);
+      receiptMemories.push(memory);
+      seen.add(id);
+    }
+    for (const edge of createdEdges) {
+      for (const relatedId of [edge.source_id, edge.target_id]) {
+        if (seen.has(relatedId)) {
+          continue;
+        }
+        receiptMemories.push(await this.requireMemory(relatedId));
+        seen.add(relatedId);
+      }
+    }
+    if (synthesized && !seen.has(synthesized.id)) {
+      receiptMemories.push(synthesized);
+    }
+
+    return {
+      memories: receiptMemories,
+      edges: createdEdges,
+      synthesized,
+      receipt: {
+        memories: receiptMemories.map((memory) => ({
+          id: memory.id,
+          title: memory.title,
+          content: memory.content,
+          status: memory.status,
+          confidence: memory.confidence,
+        })),
+        edges: createdEdges.map((edge) => ({
+          id: edge.id,
+          source_id: edge.source_id,
+          target_id: edge.target_id,
+          relation: edge.relation,
+          weight: edge.weight,
+          note: edge.note,
+        })),
+      },
+    };
+  }
+
+  /**
+   * Record that processed memories were applied to a real problem.
+   *
+   * @param input - Apply payload.
+   * @returns Affected memories, edges, optional synthesis, and warnings.
+   */
+  async apply(input: ApplyInput): Promise<ApplyResult> {
+    const sessionId = requireNonEmptyString(input.session_id, "session_id");
+    const ids = collectMemoryIds(input);
+    if (ids.length === 0) {
+      throw new Error("memory_id or memory_ids is required.");
+    }
+
+    const now = nowIso();
+    const createdEdges: EdgeRecord[] = [];
+    for (const id of ids) {
+      await this.requireMemory(id);
+      await this.bumpCounter(id, "apply", sessionId, now);
+    }
+
+    if (input.applied_to_id) {
       const sourceId = ids[0];
       if (!sourceId) {
         throw new Error("memory_id is required to record an applied_to edge.");
@@ -378,20 +521,83 @@ export class PocketBrain {
 
     let synthesized: MemoryRecord | null = null;
     if (input.synthesize) {
-      synthesized = await this.synthesizeIdea(input, ids, now, createdEdges);
+      synthesized = await this.synthesizeIdea(input.synthesize, ids, createdEdges);
     }
 
-    const refreshed: MemoryRecord[] = [];
-    for (const memory of updated) {
-      refreshed.push(await this.requireMemory(memory.id));
+    const citationsById = await loadCitationsForMemories(this.client, ids);
+    const memories: AppliedMemory[] = [];
+    const warnings: string[] = [];
+    for (const id of ids) {
+      const memory = await this.requireMemory(id);
+      const citations = citationsById.get(id) ?? [];
+      const authoritative = citations.filter((citation) => citation.authoritative).length;
+      memories.push({
+        ...memory,
+        citations,
+        authoritative_citation_count: authoritative,
+      });
+      if (memory.confidence === "unverified" || authoritative === 0) {
+        warnings.push(
+          `Memory ${memory.id} ("${memory.title}") is unverified or has zero authoritative citations.`,
+        );
+      }
     }
 
-    return {
-      mode,
-      memories: refreshed,
-      edges: createdEdges,
-      synthesized,
-    };
+    return { memories, edges: createdEdges, synthesized, warnings };
+  }
+
+  /**
+   * Manually forget memories by soft-archiving or hard-deleting them.
+   * There is no automatic background pruning.
+   *
+   * @param input - Targeted ids or confirmed all-records forget.
+   * @returns Receipt of every forgotten memory and any skipped pinned rows.
+   */
+  async forget(input: ForgetInput): Promise<ForgetResult> {
+    const hard = input.hard === true;
+    const force = input.force === true;
+    const reason = optionalTrimmed(input.reason);
+    const mode = hard ? "hard" : "soft";
+    const targets = await this.resolveForgetTargets(input);
+
+    const skippedPinned: ForgetResult["skipped_pinned"] = [];
+    const forgotten: MemoryRecord[] = [];
+
+    for (const memory of targets) {
+      if (memory.pinned === PINNED_TRUE && !force) {
+        if (input.all === true) {
+          skippedPinned.push({
+            id: memory.id,
+            title: memory.title,
+            content: memory.content,
+          });
+          continue;
+        }
+        throw new Error(
+          `Memory ${memory.id} is pinned. Pass force: true to forget a pinned memory.`,
+        );
+      }
+      forgotten.push(memory);
+    }
+
+    const now = nowIso();
+    const receipt: ForgetResult["receipt"] = [];
+    for (const memory of forgotten) {
+      receipt.push({
+        id: memory.id,
+        title: memory.title,
+        content: memory.content,
+        mode,
+        reason,
+      });
+      if (hard) {
+        await this.hardDeleteMemory(memory.id);
+      } else {
+        await this.softForgetMemory(memory, reason, now);
+      }
+    }
+
+    return { receipt, skipped_pinned: skippedPinned };
   }
 
   /**
@@ -421,6 +627,16 @@ export class PocketBrain {
       args: [memoryId, memoryId],
     });
     return result.rows.map(rowToEdge);
+  }
+
+  /**
+   * Load citations linked to one memory.
+   *
+   * @param memoryId - Memory id.
+   * @returns Linked citations.
+   */
+  async getCitationsFor(memoryId: string): Promise<LinkedCitation[]> {
+    return loadCitationsForMemory(this.client, memoryId);
   }
 
   /**
@@ -504,11 +720,19 @@ export class PocketBrain {
     memory: MemoryRecord,
     includeHistory: boolean,
     includeRefuted: boolean,
+    verifiedOnly: boolean,
+    now: string,
   ): boolean {
     if (!includeHistory && (memory.status === "superseded" || memory.status === "archived")) {
       return false;
     }
+    if (!includeHistory && memory.valid_to !== null && memory.valid_to <= now) {
+      return false;
+    }
     if (!includeRefuted && memory.confidence === "refuted") {
+      return false;
+    }
+    if (verifiedOnly && memory.confidence !== "verified") {
       return false;
     }
     return true;
@@ -689,7 +913,7 @@ export class PocketBrain {
   }
 
   /**
-   * Apply digest-mode summary / takeaway updates.
+   * Apply digest-mode summary / takeaway / content updates.
    */
   private async applyDigestUpdates(
     id: string,
@@ -697,37 +921,51 @@ export class PocketBrain {
     now: string,
   ): Promise<void> {
     const summary = optionalTrimmed(input.summary) ?? optionalTrimmed(input.takeaways);
-    if (!summary) {
+    const content = optionalTrimmed(input.content);
+    if (!summary && !content) {
+      return;
+    }
+    if (summary && content) {
+      await this.client.execute({
+        sql: `UPDATE memories SET summary = ?, content = ?, updated_at = ? WHERE id = ?`,
+        args: [summary, content, now, id],
+      });
+      return;
+    }
+    if (summary) {
+      await this.client.execute({
+        sql: `UPDATE memories SET summary = ?, updated_at = ? WHERE id = ?`,
+        args: [summary, now, id],
+      });
       return;
     }
     await this.client.execute({
-      sql: `UPDATE memories SET summary = ?, updated_at = ? WHERE id = ?`,
-      args: [summary, now, id],
+      sql: `UPDATE memories SET content = ?, updated_at = ? WHERE id = ?`,
+      args: [content, now, id],
     });
   }
 
   /**
-   * Persist a synthesized candidate idea and link it to parent concepts.
+   * Persist a synthesized idea. Hypotheses default to candidate + unverified.
    */
   private async synthesizeIdea(
-    input: DigestInput,
+    spec: SynthesizeIdeaInput,
     sourceIds: string[],
-    now: string,
     createdEdges: EdgeRecord[],
   ): Promise<MemoryRecord> {
-    const spec = input.synthesize;
-    if (!spec) {
-      throw new Error("synthesize payload is required.");
-    }
+    const approved = spec.approved === true;
+    const citations = spec.citations;
+    const canVerify = approved && incomingHasAuthoritativeCitation(citations);
     const saved = await this.save({
       title: spec.title,
       content: spec.content,
       summary: spec.summary,
       kind: IDEA_KIND,
-      status: CANDIDATE_STATUS,
+      status: canVerify ? DEFAULT_STATUS : CANDIDATE_STATUS,
       domain: spec.domain,
       scope: spec.scope,
-      confidence: "unverified",
+      confidence: canVerify ? "verified" : "unverified",
+      citations,
     });
 
     const parentIds = spec.parent_ids.length > 0 ? spec.parent_ids : sourceIds;
@@ -744,8 +982,73 @@ export class PocketBrain {
         }),
       );
     }
-    void now;
     return saved.memory;
+  }
+
+  /**
+   * Resolve forget targets from explicit ids or a confirmed all-records request.
+   */
+  private async resolveForgetTargets(input: ForgetInput): Promise<MemoryRecord[]> {
+    const ids = collectMemoryIds(input);
+    if (input.all === true) {
+      if (input.confirm_all !== true) {
+        throw new Error(
+          "brain_forget all: true requires confirm_all: true so the brain cannot be wiped accidentally.",
+        );
+      }
+      if (ids.length > 0) {
+        throw new Error("Pass either memory_id/memory_ids or all: true, not both.");
+      }
+      const scope = optionalTrimmed(input.scope);
+      const result = scope
+        ? await this.client.execute({
+            sql: "SELECT * FROM memories WHERE scope = ?",
+            args: [scope],
+          })
+        : await this.client.execute("SELECT * FROM memories");
+      return result.rows.map(rowToMemory);
+    }
+
+    if (ids.length === 0) {
+      throw new Error("memory_id, memory_ids, or all: true is required.");
+    }
+    const memories: MemoryRecord[] = [];
+    for (const id of ids) {
+      memories.push(await this.requireMemory(id));
+    }
+    return memories;
+  }
+
+  /**
+   * Soft-forget a memory by archiving it and setting valid_to.
+   */
+  private async softForgetMemory(
+    memory: MemoryRecord,
+    reason: string | null,
+    now: string,
+  ): Promise<void> {
+    const metadataJson = mergeForgetReason(memory.metadata_json, reason);
+    await this.client.execute({
+      sql: `UPDATE memories
+            SET status = 'archived', valid_to = ?, metadata_json = ?, updated_at = ?
+            WHERE id = ?`,
+      args: [now, metadataJson, now, memory.id],
+    });
+  }
+
+  /**
+   * Permanently delete a memory and its edges, citations, and FTS row.
+   */
+  private async hardDeleteMemory(id: string): Promise<void> {
+    await deleteCitationsForMemory(this.client, id);
+    await this.client.execute({
+      sql: "DELETE FROM edges WHERE source_id = ? OR target_id = ?",
+      args: [id, id],
+    });
+    await this.client.execute({
+      sql: "DELETE FROM memories WHERE id = ?",
+      args: [id],
+    });
   }
 
   /**
@@ -866,9 +1169,39 @@ function serializeMetadata(
 }
 
 /**
- * Collect unique memory ids from digest input.
+ * Merge a forget reason into metadata_json without clobbering existing keys.
  */
-function collectMemoryIds(input: DigestInput): string[] {
+function mergeForgetReason(
+  metadataJson: string | null,
+  reason: string | null,
+): string | null {
+  if (!reason) {
+    return metadataJson;
+  }
+  let parsed: Record<string, unknown> = {};
+  if (metadataJson) {
+    try {
+      const value = JSON.parse(metadataJson) as unknown;
+      if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+        parsed = { ...(value as Record<string, unknown>) };
+      } else {
+        parsed = { previous_metadata: value };
+      }
+    } catch {
+      parsed = { previous_metadata: metadataJson };
+    }
+  }
+  parsed.forget_reason = reason;
+  return JSON.stringify(parsed);
+}
+
+/**
+ * Collect unique memory ids from a tool payload.
+ */
+function collectMemoryIds(input: {
+  memory_id?: string;
+  memory_ids?: string[];
+}): string[] {
   const ids = new Set<string>();
   if (input.memory_id) {
     ids.add(input.memory_id);
@@ -1037,3 +1370,6 @@ function buildBridgeExplanation(
     explanation: `Mapped ${fromDomain} concept "${from.title}" to ${toDomain} concept "${neighbor.memory.title}" via ${viaText}.`,
   };
 }
+
+/** Re-export citation input type for callers that import from brain. */
+export type { CitationInput };

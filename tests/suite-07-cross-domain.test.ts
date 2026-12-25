@@ -39,18 +39,14 @@ describe("Suite 7 — Cross-domain linking & creative synthesis", () => {
       ],
     });
     // Recreate explicit bridges from the domain concepts to the mechanism.
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "gb-link",
+    await fixture.brain.link({
       memory_id: calculatorId,
       edges: [
         { target_id: lcdId, relation: "mechanism_bridge", note: "Game Boy LCD bridge" },
         { target_id: gamesId, relation: "analogous_to", note: "portable play sibling" },
       ],
     });
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "gb-link-games",
+    await fixture.brain.link({
       memory_id: gamesId,
       edges: [{ target_id: lcdId, relation: "mechanism_bridge" }],
     });
@@ -79,9 +75,7 @@ describe("Suite 7 — Cross-domain linking & creative synthesis", () => {
       kind: "mechanism",
       domain: "hci",
     });
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "iphone-link",
+    await fixture.brain.link({
       memory_ids: [phoneId, touchId, internetId],
       edges: [
         { source_id: phoneId, target_id: pocketComputerId, relation: "mechanism_bridge" },
@@ -114,9 +108,7 @@ describe("Suite 7 — Cross-domain linking & creative synthesis", () => {
       kind: "mechanism",
       domain: "wearables",
     });
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "glasses-link",
+    await fixture.brain.link({
       memory_ids: [eyewearId, hudId, voiceId],
       edges: [
         { source_id: eyewearId, target_id: overlayId, relation: "mechanism_bridge" },
@@ -185,18 +177,14 @@ describe("Suite 7 — Cross-domain linking & creative synthesis", () => {
       kind: "mechanism",
       domain: "governance",
     });
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "policy-link",
+    await fixture.brain.link({
       memory_id: dataId,
       edges: [
         { target_id: guardrailId, relation: "mechanism_bridge" },
         { target_id: azureId, relation: "analogous_to", note: "Azure policy analogue" },
       ],
     });
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "policy-link-azure",
+    await fixture.brain.link({
       memory_id: azureId,
       edges: [{ target_id: guardrailId, relation: "mechanism_bridge" }],
     });
@@ -210,8 +198,7 @@ describe("Suite 7 — Cross-domain linking & creative synthesis", () => {
     expect(ids).toContain(dataId);
     expect(ids).toContain(azureId);
 
-    const applied = await fixture.brain.digest({
-      mode: "apply",
+    const applied = await fixture.brain.apply({
       session_id: "policy-apply",
       memory_id: azureId,
       applied_to_id: dataId,
@@ -243,9 +230,7 @@ describe("Suite 7 — Cross-domain linking & creative synthesis", () => {
       kind: "mechanism",
       domain: "hardware",
     });
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "idea-link",
+    await fixture.brain.link({
       memory_id: calculatorId,
       edges: [
         { target_id: lcdId, relation: "mechanism_bridge" },
@@ -260,8 +245,7 @@ describe("Suite 7 — Cross-domain linking & creative synthesis", () => {
     });
     expect(mapped.memories.length).toBeGreaterThan(1);
 
-    const synthesized = await fixture.brain.digest({
-      mode: "apply",
+    const synthesized = await fixture.brain.apply({
       session_id: "idea-apply",
       memory_id: lcdId,
       synthesize: {

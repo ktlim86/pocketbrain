@@ -5,9 +5,9 @@ description: Set up or change PocketBrain configuration. Use for first-time inst
 
 # PocketBrain config skill
 
-Version: 1.3 (2026-12-25)
+Version: 1.4 (2026-12-25)
 
-Use this skill for the full PocketBrain configuration lifecycle: first-time setup and later edits. Do not invent a second memory store. After configuration, use the `pocketbrain` skill for day-to-day `brain_save`, `brain_recall`, and `brain_digest`.
+Use this skill for the full PocketBrain configuration lifecycle: first-time setup and later edits. Do not invent a second memory store. After configuration, use the `pocketbrain` skill for day-to-day `brain_save`, `brain_recall`, `brain_digest`, `brain_link`, `brain_apply`, and `brain_forget`. Use the `apply` skill when the user asks to apply recalled concepts to a current problem.
 
 Prefer the one-command installer when the user wants Model Context Protocol (MCP) config and skills written automatically:
 
@@ -481,6 +481,7 @@ If verification fails, restore the previous file contents and report the error w
 
 ## Change log
 
+- 1.4 (2026-12-25): point daily use at the six 1.1.0 MCP tools and the `apply` skill.
 - 1.3 (2026-12-25): document two-tier Turso secret lookup and keep MCP JSON plus `pocketbrain.config.json` secret-free.
 - 1.2 (2026-12-25): point first-time setup at the `pocketbrain install` one-command installer.
 - 1.1 (2026-12-25): combined first-time setup and later config edits into this single `config` skill.

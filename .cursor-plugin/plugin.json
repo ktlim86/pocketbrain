@@ -1,7 +1,7 @@
 {
   "name": "pocketbrain",
-  "version": "1.0.0",
-  "description": "Pocket-size second brain MCP plugin for Cursor and Grok Bot, with pocketbrain and config skills.",
+  "version": "1.1.0",
+  "description": "Pocket-size second brain MCP plugin for Cursor and Grok Bot, with pocketbrain, apply, and config skills.",
   "author": {
     "name": "PocketBrain"
   },

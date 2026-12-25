@@ -1,6 +1,7 @@
 /**
- * SQLite schema for PocketBrain v1.
- * Three tables only: memories, memories_fts, edges.
+ * SQLite schema for PocketBrain 1.1.0.
+ * Core v1 tables stay intact: memories, memories_fts, edges.
+ * 1.1.0 adds citations and memory_citations without rewriting existing rows.
  * FTS5 stays in sync through AFTER INSERT / UPDATE / DELETE triggers.
  */
 
@@ -80,4 +81,30 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source_id)`,
   `CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(target_id)`,
   `CREATE INDEX IF NOT EXISTS idx_edges_relation ON edges(relation)`,
+  `CREATE TABLE IF NOT EXISTS citations (
+    id TEXT PRIMARY KEY,
+    source_url TEXT,
+    source_title TEXT,
+    source_type TEXT NOT NULL CHECK (source_type IN (
+      'web','paper','official_docs','repo_code','conversation','image_paste','user_stated'
+    )),
+    author TEXT,
+    published_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_citations_source_url
+     ON citations(source_url) WHERE source_url IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS memory_citations (
+    id TEXT PRIMARY KEY,
+    memory_id TEXT NOT NULL,
+    citation_id TEXT NOT NULL,
+    quote TEXT,
+    retrieved_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (memory_id, citation_id),
+    FOREIGN KEY (memory_id) REFERENCES memories(id),
+    FOREIGN KEY (citation_id) REFERENCES citations(id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_memory_citations_memory ON memory_citations(memory_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_memory_citations_citation ON memory_citations(citation_id)`,
 ];

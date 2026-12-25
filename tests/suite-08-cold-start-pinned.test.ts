@@ -25,8 +25,7 @@ describe("Suite 8 — Cold-start & pinned rules", () => {
           session_id: `hot-${index}-${visit}`,
         });
       }
-      await fixture.brain.digest({
-        mode: "apply",
+      await fixture.brain.apply({
         session_id: `hot-apply-${index}`,
         memory_id: id,
       });

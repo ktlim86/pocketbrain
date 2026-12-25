@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createBrainFixture, saveMemory, type BrainFixture } from "./helpers.js";
+import { createBrainFixture, saveMemory, webCitation, type BrainFixture } from "./helpers.js";
 
 describe("Suite 3 — Digesting new concepts & weight priority", () => {
   let fixture: BrainFixture | undefined;
@@ -19,11 +19,11 @@ describe("Suite 3 — Digesting new concepts & weight priority", () => {
     });
 
     await fixture.brain.digest({
-      mode: "digest",
       session_id: "digest-photo-1",
       memory_id: id,
       summary:
         "Takeaway: chloroplasts convert light energy into chemical energy stored as glucose.",
+      citations: [webCitation("photosynthesis")],
       confidence: "verified",
     });
 
@@ -65,13 +65,11 @@ describe("Suite 3 — Digesting new concepts & weight priority", () => {
         session_id: `visit-rank-${index}`,
       });
       await fixture.brain.digest({
-        mode: "digest",
         session_id: `digest-rank-${index}`,
         memory_id: digestedId,
         summary: "rankingprobe digested takeaway",
       });
-      await fixture.brain.digest({
-        mode: "apply",
+      await fixture.brain.apply({
         session_id: `apply-rank-${index}`,
         memory_id: appliedId,
       });
@@ -112,13 +110,11 @@ describe("Suite 3 — Digesting new concepts & weight priority", () => {
       kind: "concept",
       domain: "stats",
     });
-    await fixture.brain.digest({
-      mode: "apply",
+    await fixture.brain.apply({
       session_id: "median-apply-1",
       memory_id: secondId,
     });
-    await fixture.brain.digest({
-      mode: "apply",
+    await fixture.brain.apply({
       session_id: "median-apply-2",
       memory_id: secondId,
     });

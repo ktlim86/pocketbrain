@@ -124,9 +124,7 @@ describe("Suite 13 — Retrieval ranking regressions", () => {
       kind: "concept",
       domain: "epidemiology",
     });
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "bridge-link",
+    await fixture.brain.link({
       memory_id: seedId,
       edges: [{ target_id: analogId, relation: "analogous_to" }],
     });

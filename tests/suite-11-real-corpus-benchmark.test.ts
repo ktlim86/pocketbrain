@@ -189,7 +189,6 @@ describe("Suite 11 — Real-corpus benchmark", () => {
     const beforeRank = rankOf(before.memories.map((memory) => memory.id), targetId);
 
     await fixture.brain.digest({
-      mode: "digest",
       session_id: "lift-digest",
       memory_id: targetId,
       summary: "Hawkes decay kernel processed takeaway for cascade intensity.",
@@ -201,8 +200,7 @@ describe("Suite 11 — Real-corpus benchmark", () => {
     });
     const digestRank = rankOf(afterDigest.memories.map((memory) => memory.id), targetId);
 
-    await fixture.brain.digest({
-      mode: "apply",
+    await fixture.brain.apply({
       session_id: "lift-apply",
       memory_id: targetId,
       problem: "Model clustered order flow with a self-exciting decay kernel",

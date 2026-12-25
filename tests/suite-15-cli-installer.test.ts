@@ -325,7 +325,7 @@ describe("Suite 15 — CLI installer", () => {
     expect(mcp.mcpServers.pocketbrain).toBeDefined();
   });
 
-  it("installs pocketbrain and config skills to the Cursor project skills directory", async () => {
+  it("installs pocketbrain, apply, and config skills to the Cursor project skills directory", async () => {
     world = createTempWorld();
     await runInstall(
       parseInstallArgs([
@@ -344,6 +344,9 @@ describe("Suite 15 — CLI installer", () => {
 
     expect(
       existsSync(join(world.cwd, ".cursor", "skills", "pocketbrain", "SKILL.md")),
+    ).toBe(true);
+    expect(
+      existsSync(join(world.cwd, ".cursor", "skills", "apply", "SKILL.md")),
     ).toBe(true);
     expect(
       existsSync(join(world.cwd, ".cursor", "skills", "config", "SKILL.md")),
@@ -461,6 +464,9 @@ describe("Suite 15 — CLI installer", () => {
     expect(
       existsSync(join(world.cwd, ".cursor", "skills", "pocketbrain")),
     ).toBe(false);
+    expect(existsSync(join(world.cwd, ".cursor", "skills", "apply"))).toBe(
+      false,
+    );
     expect(existsSync(join(world.cwd, ".cursor", "skills", "config"))).toBe(
       false,
     );
