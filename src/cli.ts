@@ -8,9 +8,16 @@ import { PocketBrain } from "./brain.js";
 import { createPocketBrainMcpServer } from "./mcp-server.js";
 
 /**
- * Start the stdio MCP server and keep it alive until the client disconnects.
+ * Start the stdio MCP server, or run the installer when argv asks for it.
  */
 async function main(): Promise<void> {
+  const command = process.argv[2];
+  if (command === "install" || command === "uninstall") {
+    const { runCliInstall } = await import("./cli-install.js");
+    const code = await runCliInstall(process.argv.slice(2));
+    process.exit(code);
+  }
+
   const brain = await PocketBrain.open();
   const server = createPocketBrainMcpServer(brain);
   const transport = new StdioServerTransport();

@@ -2,6 +2,8 @@
 
 Use PocketBrain as the agent's durable second brain. Call the MCP tools; do not invent a parallel memory store.
 
+The packaged skills live in `skills/pocketbrain/SKILL.md` (daily tool use) and `skills/config/SKILL.md` (first-time setup, later edits, and reset). If PocketBrain is not configured yet, run the `config` skill or `pocketbrain install`.
+
 ## When to call `brain_save`
 
 - A new concept, mechanism, rule, task, note, or idea should survive the current session.

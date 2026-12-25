@@ -170,7 +170,7 @@ Numbers below are the verified results on `main` after the ranking and external-
 |--------|------:|
 | Recall@5 | 1.000 |
 | MRR (Mean Reciprocal Rank) | 1.000 |
-| 1,000-row p50 recall latency | 14.55 ms |
+| 1,000-row p50 recall latency | under 50 ms (suite 11 gate) |
 
 **Full BEIR SciFact** (5,183 abstracts, 300 claims):
 
@@ -196,16 +196,53 @@ External datasets download on demand; see `tests/external-benchmarks/README.md`.
 
 Runtime: Node.js 20+ and npm.
 
-### Quick start with the `config` skill
+### Quick install
 
-1. Clone this repository, then `npm install && npm run build`.
-2. Ask your agent to run the **`config`** skill (`skills/config/SKILL.md`).
-3. The skill asks you to choose:
-   - local SQLite (`file:./pocketbrain.db`) or Turso (`libsql://...`)
-   - locked `pocketbrain.config.json` defaults, or custom weights / recall values
-4. It writes safe config, shows the MCP snippet for your agent, and smoke-tests `brain_save` + `brain_recall`.
+The installer writes Model Context Protocol (MCP) config and copies the `pocketbrain` and `config` skills. It merges only the `pocketbrain` server entry and leaves every other server untouched.
 
-Day-to-day tool use: `skills/pocketbrain/SKILL.md` (the root `SKILL.md` is the same core usage skill). Later setting changes stay in the same `config` skill: inspect current values versus defaults, switch SQLite ↔ Turso, tune weights or recall, or reset to defaults.
+```bash
+npx github:ktlim86/pocketbrain install
+```
+
+From a git clone:
+
+```bash
+git clone https://github.com/ktlim86/pocketbrain.git
+cd pocketbrain
+npm install
+npm run setup
+```
+
+`npm run setup` builds the package, then runs `pocketbrain install`. Non-interactive example:
+
+```bash
+npx github:ktlim86/pocketbrain install --agent all --scope project --backend sqlite --yes
+```
+
+Useful flags: `--agent <cursor|claude|opencode|copilot|antigravity|all>`, `--scope <project|global>`, `--backend <sqlite|turso>`, `--db-url <url>`, `--dry-run`, `--uninstall`, `--yes` / `-y`, `--skip-smoke-test`.
+
+Installer targets:
+
+| Agent | Project MCP config | Global MCP config | Skills |
+|-------|--------------------|-------------------|--------|
+| Cursor | `.cursor/mcp.json` | `~/.cursor/mcp.json` | `.cursor/skills/` or `~/.cursor/skills/` |
+| Claude Code | `.mcp.json` | `~/.claude.json` | `.claude/skills/` or `~/.claude/skills/` |
+| OpenCode | `opencode.json` | `~/.config/opencode/opencode.json` | `.opencode/skills/` or `~/.config/opencode/skills/` |
+| GitHub Copilot | `.vscode/mcp.json` | VS Code user `mcp.json` | `.github/skills/` (project) |
+| Antigravity | `.agents/mcp_config.json` | `~/.gemini/antigravity/mcp_config.json` (also updates `~/.gemini/config/mcp_config.json` when that directory exists) | matching `skills/` folder |
+
+Turso tokens stay in the environment. The installer writes an env-var reference, never the raw `POCKETBRAIN_AUTH_TOKEN` value.
+
+### Guided setup with the `config` skill
+
+The `config` skill lives at `skills/config/SKILL.md` (`name: config`). Use it for a walkthrough, later edits, or a reset:
+
+1. Choose local SQLite (`file:./pocketbrain.db`) or Turso (`libsql://...`).
+2. Keep the locked `pocketbrain.config.json` defaults, or customize weights / recall values.
+3. Wire the target agent, then smoke-test `brain_save` + `brain_recall`.
+4. Keep secrets out of `pocketbrain.config.json` and git.
+
+Day-to-day tool use: `skills/pocketbrain/SKILL.md`. The root `SKILL.md` is the same core usage skill and points at `skills/config/`.
 
 ### Build from a git clone
 
@@ -224,6 +261,8 @@ node dist/cli.js
 npx pocketbrain-mcp
 npx pocketbrain
 ```
+
+`pocketbrain install` is the installer. With no subcommand, `pocketbrain` and `pocketbrain-mcp` start the stdio MCP server.
 
 HTTP server:
 
@@ -279,9 +318,9 @@ This repository is an installable plugin for multiple agents:
 | `skills/pocketbrain/` | Core usage skill |
 | `skills/config/` | First-time setup and later config edits |
 
-### Agent install snippets
+### Manual agent snippets
 
-Replace `/absolute/path/to/pocketbrain` with your clone path. For Turso, set `POCKETBRAIN_DB_URL` to `libsql://<db>.turso.io` and `POCKETBRAIN_AUTH_TOKEN` from the environment or secret vault. Start HTTP first when using `/mcp`: `npx pocketbrain-http`.
+Use these only when you cannot run the installer. Replace `/absolute/path/to/pocketbrain` with your clone path. For Turso, set `POCKETBRAIN_DB_URL` to `libsql://<db>.turso.io` and `POCKETBRAIN_AUTH_TOKEN` from the environment or secret vault. Start HTTP first when using `/mcp`: `npx pocketbrain-http`.
 
 #### Cursor
 
@@ -454,7 +493,7 @@ CLI: `opencode mcp add pocketbrain -- node /absolute/path/to/pocketbrain/dist/cl
 
 #### GitHub Copilot
 
-stdio — workspace-root `.mcp.json` or `~/.copilot/mcp-config.json`:
+stdio — installer writes `.vscode/mcp.json` (project) or the VS Code user `mcp.json` (global). Portable Copilot files also accept workspace-root `.mcp.json` or `~/.copilot/mcp-config.json`:
 
 ```json
 {
@@ -484,11 +523,11 @@ HTTP:
 }
 ```
 
-Older VS Code MCP config uses `.vscode/mcp.json` with a top-level `servers` object. Turso: add the two PocketBrain environment variables under `env`.
+VS Code MCP config uses `.vscode/mcp.json` with a top-level `servers` object. Turso: add `POCKETBRAIN_DB_URL` and an env-var reference for `POCKETBRAIN_AUTH_TOKEN` under `env`.
 
 #### Antigravity
 
-stdio — `.agents/mcp_config.json` or `~/.gemini/config/mcp_config.json`:
+stdio — installer writes `.agents/mcp_config.json` (project) or `~/.gemini/antigravity/mcp_config.json` (global). Current Antigravity builds also read `~/.gemini/config/mcp_config.json`:
 
 ```json
 {
@@ -547,10 +586,10 @@ npm run eval
 npm run build
 ```
 
-Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP MCP servers. Suite 14 checks plugin manifests. `npm run eval` runs the 12-domain real-corpus benchmark. `npm run bench:external` is the opt-in SCAR / SciFact / LongMemEval-S / LoCoMo runner.
+Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP MCP servers. Suite 14 checks plugin manifests and the `pocketbrain` / `config` skills. Suite 15 checks the CLI installer in isolated temp directories. `npm run eval` runs the 12-domain real-corpus benchmark. `npm run bench:external` is the opt-in SCAR / SciFact / LongMemEval-S / LoCoMo runner. `npm run setup` builds and starts the installer.
 
 ## Release Version
 
 Current version: **1.0.0**
 
-- **1.0.0** — PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, and the `config` skill for setup and later edits.
+- **1.0.0** — PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, the `config` skill for setup and later edits, and the `pocketbrain install` one-command installer.

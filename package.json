@@ -33,7 +33,9 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/cli.js",
-    "start:http": "node dist/http.js"
+    "start:http": "node dist/http.js",
+    "setup": "npm run build && node dist/cli.js install",
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

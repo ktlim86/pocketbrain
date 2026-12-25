@@ -5,9 +5,21 @@ description: Set up or change PocketBrain configuration. Use for first-time inst
 
 # PocketBrain config skill
 
-Version: 1.1 (2026-12-25)
+Version: 1.2 (2026-12-25)
 
 Use this skill for the full PocketBrain configuration lifecycle: first-time setup and later edits. Do not invent a second memory store. After configuration, use the `pocketbrain` skill for day-to-day `brain_save`, `brain_recall`, and `brain_digest`.
+
+Prefer the one-command installer when the user wants Model Context Protocol (MCP) config and skills written automatically:
+
+```bash
+npx github:ktlim86/pocketbrain install
+# or, from a git clone after npm install && npm run build:
+npm run setup
+# or:
+pocketbrain install
+```
+
+The installer supports `--agent`, `--scope`, `--backend`, `--db-url`, `--dry-run`, `--uninstall`, `--yes`, and `--skip-smoke-test`. Use this skill when the user wants a guided walkthrough, a later edit, or a reset.
 
 Locked defaults (keep these unless the user explicitly customizes):
 
@@ -454,5 +466,6 @@ If verification fails, restore the previous file contents and report the error w
 
 ## Change log
 
+- 1.2 (2026-12-25): point first-time setup at the `pocketbrain install` one-command installer.
 - 1.1 (2026-12-25): combined first-time setup and later config edits into this single `config` skill.
 - 1.0 (2026-12-25): first-time setup, backend switch, inspect/edit/validate/reset of `pocketbrain.config.json`.

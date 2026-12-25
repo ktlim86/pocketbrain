@@ -127,6 +127,10 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     expect(packageJson.bin.pocketbrain).toBe("./dist/cli.js");
     expect(packageJson.bin["pocketbrain-mcp"]).toBe("./dist/cli.js");
     expect(packageJson.bin["pocketbrain-http"]).toBe("./dist/http.js");
+    const scripts = (readJson("package.json") as { scripts: Record<string, string> })
+      .scripts;
+    expect(scripts.setup).toContain("install");
+    expect(existsSync(join(ROOT, "src/cli-install.ts"))).toBe(true);
     for (const entry of [
       "dist",
       "skills",
