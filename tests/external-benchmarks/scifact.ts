@@ -1,5 +1,5 @@
 import type { PocketBrain } from "../../src/brain.js";
-import { mean, median, reciprocalRank, recallAtK } from "./metrics.js";
+import { mean, median, ndcgAtK, reciprocalRank, recallAtK } from "./metrics.js";
 
 /** BEIR corpus document. */
 export interface SciFactDoc {
@@ -20,9 +20,11 @@ export type SciFactQrels = Map<string, Map<string, number>>;
 /** SciFact evaluation summary. */
 export interface SciFactEvalResult {
   queries: number;
+  corpusSize: number;
   recallAt5: number;
   recallAt10: number;
   mrr: number;
+  ndcgAt10: number;
   medianLatencyMs: number;
 }
 
@@ -126,23 +128,29 @@ export async function ingestSciFact(
  * @param brain - PocketBrain seeded with the SciFact corpus.
  * @param queries - Query set.
  * @param qrels - Relevance judgments.
- * @param limit - Maximum judged queries to score.
+ * @param limit - Maximum judged queries to score. Omit or pass Infinity for all.
  * @returns Retrieval metrics.
  */
 export async function evaluateSciFact(
   brain: PocketBrain,
   queries: SciFactQuery[],
   qrels: SciFactQrels,
-  limit: number,
+  limit: number = Number.POSITIVE_INFINITY,
 ): Promise<SciFactEvalResult> {
   const judged = queries.filter((query) => qrels.has(query.id)).slice(0, limit);
   const recall5: number[] = [];
   const recall10: number[] = [];
   const rrs: number[] = [];
+  const ndcgs: number[] = [];
   const latencies: number[] = [];
 
-  for (const query of judged) {
-    const relevant = [...(qrels.get(query.id)?.keys() ?? [])].map(sciFactMemoryId);
+  for (const [index, query] of judged.entries()) {
+    const qrel = qrels.get(query.id) ?? new Map<string, number>();
+    const relevantMemoryIds = [...qrel.keys()].map(sciFactMemoryId);
+    const relevanceByMemoryId = new Map<string, number>();
+    for (const [corpusId, score] of qrel.entries()) {
+      relevanceByMemoryId.set(sciFactMemoryId(corpusId), score);
+    }
     const started = performance.now();
     const recalled = await brain.recall({
       query: query.text,
@@ -150,17 +158,28 @@ export async function evaluateSciFact(
       top_k: 10,
     });
     latencies.push(performance.now() - started);
-    const ids = recalled.memories.map((memory) => memory.id);
-    recall5.push(recallAtK(ids, relevant, 5));
-    recall10.push(recallAtK(ids, relevant, 10));
-    rrs.push(reciprocalRank(ids, relevant));
+    // Recall can append cold-start rows past top_k; score only the ranked prefix.
+    const ids = recalled.memories.map((memory) => memory.id).slice(0, 10);
+    recall5.push(recallAtK(ids, relevantMemoryIds, 5));
+    recall10.push(recallAtK(ids, relevantMemoryIds, 10));
+    rrs.push(reciprocalRank(ids, relevantMemoryIds));
+    ndcgs.push(ndcgAtK(ids, relevanceByMemoryId, 10));
+    if ((index + 1) % 50 === 0 || index + 1 === judged.length) {
+      console.error(`SciFact scored ${index + 1}/${judged.length} queries`);
+    }
   }
+
+  const corpusSize = (
+    await brain.client.execute("SELECT COUNT(*) AS n FROM memories")
+  ).rows[0];
 
   return {
     queries: judged.length,
+    corpusSize: Number(corpusSize?.n ?? 0),
     recallAt5: mean(recall5),
     recallAt10: mean(recall10),
     mrr: mean(rrs),
+    ndcgAt10: mean(ndcgs),
     medianLatencyMs: median(latencies),
   };
 }

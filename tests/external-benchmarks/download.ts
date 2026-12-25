@@ -4,11 +4,11 @@ import { pipeline } from "node:stream/promises";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+/** Repository root, used to keep every download inside `.bench-cache/`. */
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
 /** Root directory for gitignored external benchmark downloads. */
-export const EXTERNAL_DATA_DIR = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "data",
-);
+export const EXTERNAL_DATA_DIR = join(REPO_ROOT, ".bench-cache");
 
 export const SCAR_URL =
   "https://raw.githubusercontent.com/siyuyuan/scar/main/release/system_analogy_en.json";
@@ -18,6 +18,8 @@ export const LONGMEMEVAL_URLS = [
   "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json",
   "https://huggingface.co/datasets/xiaowu0162/longmemeval/resolve/main/longmemeval_s.json",
 ];
+export const LOCOMO_URL =
+  "https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json";
 
 /**
  * Ensure the gitignored download cache exists.
@@ -129,6 +131,21 @@ export async function ensureLongMemEvalDataset(
       ...errors,
     ].join("\n"),
   );
+}
+
+/**
+ * Download LoCoMo `locomo10.json` into `.bench-cache/locomo/`.
+ *
+ * @param inputPath - Optional local override.
+ * @returns Local dataset path.
+ */
+export async function ensureLocomoDataset(inputPath?: string): Promise<string> {
+  if (inputPath) {
+    return inputPath;
+  }
+  const dest = join(ensureDataDir(), "locomo", "locomo10.json");
+  await downloadFile(LOCOMO_URL, dest);
+  return dest;
 }
 
 /**

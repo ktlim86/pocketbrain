@@ -1,6 +1,6 @@
 # External benchmarks (opt-in, not vendored)
 
-PocketBrain can score itself against public retrieval and analogy datasets. Those datasets are **downloaded on demand** into `tests/external-benchmarks/data/` (gitignored). They are not committed to this MIT repository.
+PocketBrain can score itself against public retrieval and analogy datasets. Those datasets are **downloaded on demand** into `.bench-cache/` (gitignored). They are not committed to this MIT repository.
 
 ## Datasets
 
@@ -16,7 +16,7 @@ PocketBrain can score itself against public retrieval and analogy datasets. Thos
 - Upstream zip: https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip
 - Size: about 5,183 scientific abstracts and 300 claim-verification queries
 - License: SciFact abstracts are **ODC-By 1.0** (S2ORC). Claims and evidence annotations are **CC BY 4.0**. The BEIR Hugging Face card also labels the packaged set **CC BY-SA 4.0**. Because those terms are not MIT, the corpus is downloaded on demand and gitignored.
-- What PocketBrain measures: ingest corpus abstracts, evaluate test queries against `qrels/test.tsv`, print Recall@5, Recall@10, MRR, and median query latency.
+- What PocketBrain measures: ingest the full 5,183-abstract corpus, evaluate held-out test claims against `qrels/test.tsv`, print Recall@5, Recall@10, MRR, nDCG@10, and median query latency. Omitting `--limit` (or passing `--limit 300`) scores all 300 test claims. nDCG@10 uses linear gain matching pytrec_eval, so it can be compared with published BEIR BM25 nDCG@10 ≈ 0.665–0.679.
 
 ### LongMemEval-S
 
@@ -26,14 +26,26 @@ PocketBrain can score itself against public retrieval and analogy datasets. Thos
 - What PocketBrain measures: ingest multi-session turns with `session_id`, evaluate retrieval / knowledge-update / abstention questions, print Recall@5 and latency.
 - If Hugging Face requires auth or the URL moves, download the JSON yourself and pass `--input <local-path>`.
 
+### LoCoMo
+
+- Upstream: https://github.com/snap-research/locomo
+- File used: `data/locomo10.json` (10 long conversations)
+- Download path: `.bench-cache/locomo/locomo10.json`
+- License: research dataset from the LoCoMo paper. Download on demand; never commit the JSON.
+- What PocketBrain measures: **pure retrieval** with zero LLM calls. Each conversation is ingested into its own SQLite database. Every dialogue turn is stored with speaker, session date/time, and text, tagged by `dia_id`. QA answers are never stored. Questions with ground-truth evidence `dia_id`s are scored with All-Evidence Recall@K (fraction of required evidence ids in the top-K), Any-Evidence Hit@K, and MRR. Overall numbers use the standard non-adversarial split (categories 1–4). Category 5 (adversarial) is reported separately when evidence ids exist.
+- These retrieval numbers are **not** comparable to Mem0 / Mnemosyne / Zep end-to-end LLM QA judge scores.
+
 ## Usage
 
 ```bash
 npm run bench:external -- --dataset scar --limit 50
-npm run bench:external -- --dataset scifact --limit 100
+npm run bench:external -- --dataset scifact --limit 300
+npm run bench:external -- --dataset scifact
+npm run bench:external -- --dataset locomo
 npm run bench:external -- --dataset longmemeval --limit 20
 npm run bench:external -- --dataset all --limit 100
 npm run bench:external -- --dataset scar --download-only
+npm run bench:external -- --dataset locomo --download-only
 npm run bench:external -- --dataset longmemeval --input /path/to/longmemeval_s_cleaned.json --limit 20
 ```
 

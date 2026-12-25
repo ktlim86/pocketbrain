@@ -130,6 +130,7 @@ describe("Suite 12 — External benchmark parsers (offline)", () => {
       expect(result.recallAt5).toBe(1);
       expect(result.recallAt10).toBe(1);
       expect(result.mrr).toBeGreaterThan(0);
+      expect(result.ndcgAt10).toBeGreaterThan(0);
     } finally {
       fixture.close();
     }

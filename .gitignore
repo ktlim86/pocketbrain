@@ -24,6 +24,7 @@ coverage/
 # External benchmark downloads (never commit licensed datasets)
 tests/external-benchmarks/data/
 .benchmarks-cache/
+.bench-cache/
 
 # Logs
 *.log
