@@ -101,7 +101,7 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     for (const skillPath of SKILL_DIRS) {
       expect(existsSync(join(ROOT, skillPath)), skillPath).toBe(true);
     }
-    expect(existsSync(join(ROOT, "SKILL.md"))).toBe(true);
+    expect(existsSync(join(ROOT, "SKILL.md"))).toBe(false);
     expect(existsSync(join(ROOT, "mcp.json"))).toBe(true);
     expect(existsSync(join(ROOT, "skills/pocketbrain-init"))).toBe(false);
     expect(existsSync(join(ROOT, "skills/pocketbrain-config"))).toBe(false);
@@ -127,6 +127,10 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     expect(packageJson.bin.pocketbrain).toBe("./dist/cli.js");
     expect(packageJson.bin["pocketbrain-mcp"]).toBe("./dist/cli.js");
     expect(packageJson.bin["pocketbrain-http"]).toBe("./dist/http.js");
+    const scripts = (readJson("package.json") as { scripts: Record<string, string> })
+      .scripts;
+    expect(scripts.setup).toContain("install");
+    expect(existsSync(join(ROOT, "src/cli-install.ts"))).toBe(true);
     for (const entry of [
       "dist",
       "skills",
@@ -139,6 +143,7 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     ]) {
       expect(packageJson.files).toContain(entry);
     }
+    expect(packageJson.files).not.toContain("SKILL.md");
   });
 
   it("keeps the stdio MCP config free of hardcoded Turso tokens", () => {

@@ -106,4 +106,56 @@ describe("Suite 9 — External config & SQLite/Turso switching", () => {
     expect(clientConfig.authToken).toBe("test-token-not-a-secret");
     expect(parsed.database.url).toBe("file:./pocketbrain.db");
   });
+
+  it("loads Turso URL and token from POCKETBRAIN_ENV_FILE when process.env is unset", () => {
+    tempDir = mkdtempSync(join(tmpdir(), "pocketbrain-env-"));
+    const envFile = join(tempDir, ".env");
+    writeFileSync(
+      envFile,
+      [
+        "POCKETBRAIN_DB_URL=libsql://from-home-file.turso.io",
+        "POCKETBRAIN_AUTH_TOKEN=file-token-not-a-secret",
+        "",
+      ].join("\n"),
+    );
+    delete process.env.POCKETBRAIN_DB_URL;
+    delete process.env.POCKETBRAIN_AUTH_TOKEN;
+    process.env.POCKETBRAIN_ENV_FILE = envFile;
+    process.env.POCKETBRAIN_CONFIG_PATH = join(tempDir, "missing-pocketbrain-config.json");
+
+    const loaded = loadConfig(tempDir);
+    expect(loaded.database.url).toBe("libsql://from-home-file.turso.io");
+    expect(loaded.database.authToken).toBe("file-token-not-a-secret");
+  });
+
+  it("lets process.env override POCKETBRAIN_ENV_FILE values", () => {
+    tempDir = mkdtempSync(join(tmpdir(), "pocketbrain-env-"));
+    const envFile = join(tempDir, ".env");
+    writeFileSync(
+      envFile,
+      [
+        "POCKETBRAIN_DB_URL=libsql://from-home-file.turso.io",
+        "POCKETBRAIN_AUTH_TOKEN=file-token-not-a-secret",
+        "",
+      ].join("\n"),
+    );
+    process.env.POCKETBRAIN_ENV_FILE = envFile;
+    process.env.POCKETBRAIN_DB_URL = "libsql://from-process-env.turso.io";
+    process.env.POCKETBRAIN_AUTH_TOKEN = "process-token-not-a-secret";
+    process.env.POCKETBRAIN_CONFIG_PATH = join(tempDir, "missing-pocketbrain-config.json");
+
+    const loaded = loadConfig(tempDir);
+    expect(loaded.database.url).toBe("libsql://from-process-env.turso.io");
+    expect(loaded.database.authToken).toBe("process-token-not-a-secret");
+  });
+
+  it("ignores authToken stored in pocketbrain.config.json", () => {
+    const parsed = parseConfig({
+      database: {
+        url: "file:./pocketbrain.db",
+        authToken: "should-not-load-from-json",
+      },
+    });
+    expect(parsed.database.authToken).toBeUndefined();
+  });
 });
