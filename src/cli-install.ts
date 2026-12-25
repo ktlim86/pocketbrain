@@ -17,8 +17,12 @@ import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { fileURLToPath } from "node:url";
 import { PocketBrain } from "./brain.js";
-import { DEFAULT_CONFIG } from "./config.js";
-import { ENV_AUTH_TOKEN } from "./constants.js";
+import {
+  DEFAULT_CONFIG,
+  readSecretEnv,
+  resolvePocketBrainEnvFilePath,
+  writePocketBrainEnvFile,
+} from "./config.js";
 import type { PocketBrainConfig } from "./types.js";
 
 /** Supported installer agent identifiers, plus the auto-detect alias. */
@@ -373,8 +377,16 @@ export async function runInstall(
 
   if (!resolved.uninstall && !dryRun) {
     writeProjectConfig(resolved, runtime, written);
+    if (resolved.backend === "turso") {
+      written.push(writeTursoSecrets(resolved, runtime));
+    }
   } else if (!resolved.uninstall && dryRun) {
     runtime.stdout(`Would write ${join(runtime.cwd, "pocketbrain.config.json")}`);
+    if (resolved.backend === "turso") {
+      runtime.stdout(
+        `Would write Turso URL and token only to ${resolvePocketBrainEnvFilePath(runtime.homeDir, runtime.env)}`,
+      );
+    }
   }
 
   let smoke: SmokeResult | undefined;
@@ -560,6 +572,16 @@ async function resolveInteractiveChoices(
             await rl.question(`Database URL [${suggestion}]: `)
           ).trim();
           dbUrl = answer.length > 0 ? answer : suggestion;
+        }
+        if (backend === "turso" && !runtime.env.POCKETBRAIN_AUTH_TOKEN) {
+          const tokenAnswer = (
+            await rl.question(
+              "Turso auth token (stored only in ~/.pocketbrain/.env; leave blank to use OS/vault env): ",
+            )
+          ).trim();
+          if (tokenAnswer.length > 0) {
+            runtime.env.POCKETBRAIN_AUTH_TOKEN = tokenAnswer;
+          }
         }
         const keep = (
           await rl.question("Keep default pocketbrain.config.json weights/recall? [Y/n]: ")
@@ -830,14 +852,19 @@ function buildServerEntry(
   runtime: InstallRuntime,
 ): Record<string, unknown> {
   const launch = resolveLaunchCommand(runtime);
-  const dbUrl = resolveDbUrl(args);
-  const env = buildSafeEnv(agent, args.backend, dbUrl);
+  const env = buildSafeEnv(args.backend, resolveDbUrl(args));
+  const envFields =
+    Object.keys(env).length === 0
+      ? {}
+      : agent === "opencode"
+        ? { environment: env }
+        : { env };
 
   if (agent === "opencode") {
     return {
       type: "local",
       command: [launch.command, ...launch.args],
-      environment: env,
+      ...envFields,
     };
   }
 
@@ -846,14 +873,14 @@ function buildServerEntry(
       type: "stdio",
       command: launch.command,
       args: launch.args,
-      env,
+      ...envFields,
     };
   }
 
   return {
     command: launch.command,
     args: launch.args,
-    env,
+    ...envFields,
   };
 }
 
@@ -875,41 +902,54 @@ function resolveLaunchCommand(runtime: InstallRuntime): {
 }
 
 /**
- * Build MCP env vars without writing a raw Turso token into the config file.
+ * Build MCP env vars. Turso installs leave MCP JSON secret-free and rely on
+ * process.env or ~/.pocketbrain/.env.
  *
- * @param agent - Target agent, used to pick the env-reference syntax.
  * @param backend - sqlite or turso.
- * @param dbUrl - Database URL written into the agent config.
+ * @param dbUrl - Database URL for local SQLite installs.
  * @returns Env object for the MCP server entry.
  */
 function buildSafeEnv(
-  agent: InstallAgent,
   backend: InstallBackend,
   dbUrl: string,
 ): Record<string, string> {
-  const env: Record<string, string> = {
+  if (backend === "turso") {
+    return {};
+  }
+  return {
     POCKETBRAIN_DB_URL: dbUrl,
   };
-  if (backend === "turso") {
-    env.POCKETBRAIN_AUTH_TOKEN = tokenReference(agent);
-  }
-  return env;
 }
 
 /**
- * Return the agent-specific environment-variable reference for the Turso token.
+ * Persist Turso URL and optional token in the private home env file only.
  *
- * @param agent - Target agent.
- * @returns Placeholder that the agent expands from the process environment.
+ * @param args - Installer args.
+ * @param runtime - Home directory and environment.
+ * @returns Path written.
  */
-function tokenReference(agent: InstallAgent): string {
-  if (agent === "opencode") {
-    return "{env:POCKETBRAIN_AUTH_TOKEN}";
+function writeTursoSecrets(
+  args: ParsedInstallArgs & { backend: InstallBackend },
+  runtime: InstallRuntime,
+): string {
+  const token = runtime.env.POCKETBRAIN_AUTH_TOKEN;
+  const envPath = writePocketBrainEnvFile(
+    {
+      url: resolveDbUrl(args),
+      ...(token && token.trim().length > 0 ? { authToken: token.trim() } : {}),
+    },
+    runtime.homeDir,
+    runtime.env,
+  );
+  runtime.stdout(
+    `Wrote Turso credentials to ${envPath} (mode 0600 on POSIX). MCP JSON and pocketbrain.config.json stay secret-free.`,
+  );
+  if (!token || token.trim().length === 0) {
+    runtime.stdout(
+      "POCKETBRAIN_AUTH_TOKEN was not provided. Set it in the OS environment, agent vault, or ~/.pocketbrain/.env.",
+    );
   }
-  if (agent === "claude") {
-    return "${POCKETBRAIN_AUTH_TOKEN}";
-  }
-  return "${env:POCKETBRAIN_AUTH_TOKEN}";
+  return envPath;
 }
 
 /**
@@ -1033,7 +1073,12 @@ function writeProjectConfig(
     ? (JSON.parse(readFileSync(configPath, "utf8")) as PocketBrainConfig)
     : structuredClone(DEFAULT_CONFIG);
   const next: PocketBrainConfig = {
-    database: { url: resolveDbUrl(args) },
+    database: {
+      url:
+        args.backend === "turso"
+          ? DEFAULT_CONFIG.database.url
+          : resolveDbUrl(args),
+    },
     weights: args.customConfig?.weights ?? current.weights ?? { ...DEFAULT_CONFIG.weights },
     recall: args.customConfig?.recall ?? current.recall ?? { ...DEFAULT_CONFIG.recall },
   };
@@ -1052,12 +1097,14 @@ async function runSmokeTest(
   args: ParsedInstallArgs & { backend: InstallBackend },
   runtime: InstallRuntime,
 ): Promise<SmokeResult> {
-  const dbUrl = resolveDbUrl(args);
-  const token = runtime.env[ENV_AUTH_TOKEN];
+  const secrets = readSecretEnv(runtime.env, runtime.homeDir);
+  const dbUrl = secrets.url ?? resolveDbUrl(args);
+  const token = secrets.authToken;
   if (args.backend === "turso" && (!token || token.trim().length === 0)) {
     return {
       ok: false,
-      detail: "Turso backend needs POCKETBRAIN_AUTH_TOKEN in the environment.",
+      detail:
+        "Turso backend needs POCKETBRAIN_AUTH_TOKEN in process.env or ~/.pocketbrain/.env.",
     };
   }
 

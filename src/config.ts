@@ -1,10 +1,14 @@
-import { readFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, resolve } from "node:path";
 import {
   DEFAULT_CONFIG_FILENAME,
   ENV_AUTH_TOKEN,
   ENV_CONFIG_PATH,
   ENV_DB_URL,
+  ENV_ENV_FILE,
+  HOME_ENV_DIRNAME,
+  HOME_ENV_FILENAME,
 } from "./constants.js";
 import type { LibsqlClientConfig, PocketBrainConfig } from "./types.js";
 
@@ -57,10 +61,6 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
     typeof input.database?.url === "string" && input.database.url.length > 0
       ? input.database.url
       : DEFAULT_CONFIG.database.url;
-  const authToken =
-    typeof input.database?.authToken === "string"
-      ? input.database.authToken
-      : undefined;
   const wApply = readPositiveNumber(
     input.weights?.w_apply,
     DEFAULT_CONFIG.weights.w_apply,
@@ -95,7 +95,6 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
   return {
     database: {
       url: databaseUrl,
-      ...(authToken ? { authToken } : {}),
     },
     weights: {
       w_apply: wApply,
@@ -111,7 +110,104 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
 }
 
 /**
- * Load config from disk when the file exists, then apply env overrides.
+ * Resolve the private env-file path: POCKETBRAIN_ENV_FILE, else ~/.pocketbrain/.env.
+ *
+ * @param home - User home directory.
+ * @param env - Process environment.
+ * @returns Absolute env-file path.
+ */
+export function resolvePocketBrainEnvFilePath(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const override = env[ENV_ENV_FILE];
+  if (override && override.trim().length > 0) {
+    return resolve(override.trim());
+  }
+  return resolve(home, HOME_ENV_DIRNAME, HOME_ENV_FILENAME);
+}
+
+/**
+ * Parse a simple KEY=VALUE env file. Comments and blank lines are ignored.
+ *
+ * @param text - File contents.
+ * @returns Parsed key/value map.
+ */
+export function parseEnvFile(text: string): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0 || line.startsWith("#")) {
+      continue;
+    }
+    const separator = line.indexOf("=");
+    if (separator <= 0) {
+      continue;
+    }
+    const key = line.slice(0, separator).trim();
+    let value = line.slice(separator + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    values[key] = value;
+  }
+  return values;
+}
+
+/**
+ * Read Turso secrets from process.env first, then the private home env file.
+ *
+ * @param env - Process environment.
+ * @param home - User home directory.
+ * @returns URL and token values that were found.
+ */
+export function readSecretEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): { url?: string; authToken?: string } {
+  const fileValues = loadHomeEnvFile(resolvePocketBrainEnvFilePath(home, env));
+  const url = firstNonEmpty(env[ENV_DB_URL], fileValues[ENV_DB_URL]);
+  const authToken = firstNonEmpty(env[ENV_AUTH_TOKEN], fileValues[ENV_AUTH_TOKEN]);
+  return {
+    ...(url ? { url } : {}),
+    ...(authToken ? { authToken } : {}),
+  };
+}
+
+/**
+ * Write Turso URL and optional token to the private home env file with 0600 mode.
+ *
+ * @param values - Database URL and optional auth token.
+ * @param home - User home directory.
+ * @param env - Process environment, used for POCKETBRAIN_ENV_FILE.
+ * @returns Absolute path written.
+ */
+export function writePocketBrainEnvFile(
+  values: { url: string; authToken?: string },
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const envPath = resolvePocketBrainEnvFilePath(home, env);
+  mkdirSync(dirname(envPath), { recursive: true, mode: 0o700 });
+  const lines = [`POCKETBRAIN_DB_URL=${values.url}`];
+  if (values.authToken && values.authToken.trim().length > 0) {
+    lines.push(`POCKETBRAIN_AUTH_TOKEN=${values.authToken.trim()}`);
+  }
+  writeFileSync(envPath, `${lines.join("\n")}\n`, { encoding: "utf8", mode: 0o600 });
+  try {
+    chmodSync(envPath, 0o600);
+  } catch {
+    // Windows may ignore POSIX modes; the file still lives outside git repos.
+  }
+  return envPath;
+}
+
+/**
+ * Load config from disk when the file exists, then apply secret lookup.
+ * process.env wins over ~/.pocketbrain/.env. Tokens never come from JSON.
  *
  * @param cwd - Directory used to resolve relative config and file: URLs.
  * @returns Resolved configuration.
@@ -124,15 +220,42 @@ export function loadConfig(cwd: string = process.cwd()): PocketBrainConfig {
     parsed = parseConfig(JSON.parse(text) as unknown);
   }
 
-  const envUrl = process.env[ENV_DB_URL];
-  const envToken = process.env[ENV_AUTH_TOKEN];
-  if (envUrl && envUrl.trim().length > 0) {
-    parsed.database.url = envUrl.trim();
+  const secrets = readSecretEnv();
+  if (secrets.url) {
+    parsed.database.url = secrets.url;
   }
-  if (envToken && envToken.trim().length > 0) {
-    parsed.database.authToken = envToken.trim();
+  if (secrets.authToken) {
+    parsed.database.authToken = secrets.authToken;
   }
   return parsed;
+}
+
+/**
+ * Load the private env file when it exists.
+ *
+ * @param envPath - Absolute env-file path.
+ * @returns Parsed values, or {} when the file is missing.
+ */
+function loadHomeEnvFile(envPath: string): Record<string, string> {
+  if (!existsSync(envPath)) {
+    return {};
+  }
+  return parseEnvFile(readFileSync(envPath, "utf8"));
+}
+
+/**
+ * Return the first non-empty trimmed string.
+ *
+ * @param values - Candidate strings.
+ * @returns Trimmed value, or undefined.
+ */
+function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
+  for (const value of values) {
+    if (value && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return undefined;
 }
 
 /**

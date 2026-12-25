@@ -528,4 +528,40 @@ describe("Suite 15 — CLI installer", () => {
     expect(result.smoke?.ok).toBe(true);
     expect(lines.join("\n")).toMatch(/smoke test: pass/i);
   });
+
+  it("writes Turso credentials only to the home env file during install", async () => {
+    world = createTempWorld();
+    const envFile = join(world.homeDir, ".pocketbrain", ".env");
+    await runInstall(
+      parseInstallArgs([
+        "install",
+        "--agent",
+        "cursor",
+        "--scope",
+        "project",
+        "--backend",
+        "turso",
+        "--db-url",
+        "libsql://pocketbrain-example.turso.io",
+        "--yes",
+        "--skip-smoke-test",
+      ]),
+      runtimeFor(world, {
+        env: { POCKETBRAIN_AUTH_TOKEN: "install-token-not-a-secret" },
+      }),
+    );
+
+    const mcpText = readFileSync(join(world.cwd, ".cursor", "mcp.json"), "utf8");
+    const configText = readFileSync(join(world.cwd, "pocketbrain.config.json"), "utf8");
+    expect(mcpText).not.toContain("POCKETBRAIN_AUTH_TOKEN");
+    expect(mcpText).not.toContain("install-token-not-a-secret");
+    expect(mcpText).not.toContain("libsql://pocketbrain-example.turso.io");
+    expect(configText).not.toContain("POCKETBRAIN_AUTH_TOKEN");
+    expect(configText).not.toContain("install-token-not-a-secret");
+    expect(configText).not.toContain("libsql://");
+    expect(existsSync(envFile)).toBe(true);
+    const envText = readFileSync(envFile, "utf8");
+    expect(envText).toContain("POCKETBRAIN_DB_URL=libsql://pocketbrain-example.turso.io");
+    expect(envText).toContain("POCKETBRAIN_AUTH_TOKEN=install-token-not-a-secret");
+  });
 });

@@ -5,7 +5,7 @@ description: Set up or change PocketBrain configuration. Use for first-time inst
 
 # PocketBrain config skill
 
-Version: 1.2 (2026-12-25)
+Version: 1.3 (2026-12-25)
 
 Use this skill for the full PocketBrain configuration lifecycle: first-time setup and later edits. Do not invent a second memory store. After configuration, use the `pocketbrain` skill for day-to-day `brain_save`, `brain_recall`, and `brain_digest`.
 
@@ -31,13 +31,28 @@ Locked defaults (keep these unless the user explicitly customizes):
 }
 ```
 
-Environment overrides (these win over the file):
+Secret lookup (process environment wins over the home env file):
+
+1. **Tier 1 — OS environment or agent secret vault.** Read `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` from `process.env` first. Shell profiles, 1Password, keychain, and Grok Bot Vault work automatically.
+2. **Tier 2 — private home env file.** If either value is unset, load `~/.pocketbrain/.env`, or `$POCKETBRAIN_ENV_FILE` when that variable is set. The file lives outside every git repo. On POSIX, keep mode `0600`.
+
+Other overrides:
 
 - `POCKETBRAIN_CONFIG_PATH` — alternate config file
-- `POCKETBRAIN_DB_URL` — `file:...` or `libsql://...`
-- `POCKETBRAIN_AUTH_TOKEN` — Turso auth token (environment or secret vault only)
+- `POCKETBRAIN_HTTP_PORT` — HTTP listen port
 
-Never write a Turso auth token into `pocketbrain.config.json`. Never commit `.env`, `*.db`, `*.db-wal`, or `*.db-shm`.
+Never write `POCKETBRAIN_AUTH_TOKEN` or a Turso URL into `pocketbrain.config.json`, `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, or `opencode.json`. Never commit `.env`, `~/.pocketbrain/.env`, `*.db`, `*.db-wal`, or `*.db-shm`.
+
+## Keeping Turso URL and API key safe
+
+PocketBrain never needs the Turso token in a project file.
+
+- Prefer Tier 1: export `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` in the OS environment or store them in the agent secret vault.
+- Otherwise use Tier 2: put both values in `~/.pocketbrain/.env` with `0600` permissions.
+- `pocketbrain install --backend turso` writes those values only to that home env file.
+- Project MCP JSON stays secret-free. The server inherits the environment and also reads `~/.pocketbrain/.env` at startup.
+- Never paste the token into chat logs, README snippets, plugin manifests, or committed files.
+- When inspecting config, report the token as `set` or `unset`. Never print the value.
 
 ## What each key controls
 
@@ -111,12 +126,12 @@ If the user wants the default setup, or skips this question, write the locked de
 ### Turso
 
 1. Create or select a **dedicated** Turso database for PocketBrain. Do not mix PocketBrain tables into an unrelated production or market-data database.
-2. Set `POCKETBRAIN_DB_URL` to `libsql://<db>.turso.io`.
-3. Set `POCKETBRAIN_AUTH_TOKEN` from the environment, the agent's secret vault, or a gitignored `.env` file.
-4. You may set `database.url` in `pocketbrain.config.json` to the `libsql://` URL, but **never** put the auth token in that file.
+2. Put `POCKETBRAIN_DB_URL=libsql://<db>.turso.io` and `POCKETBRAIN_AUTH_TOKEN` in the OS environment, the agent secret vault, or `~/.pocketbrain/.env`.
+3. Leave `pocketbrain.config.json` on the locked local default URL, or another non-secret `file:` path. Do not put the Turso URL or token in that file.
+4. Leave project MCP JSON free of Turso credentials. PocketBrain loads Tier 1, then Tier 2, at process start.
 5. Never commit `.env` or paste the token into chat logs, README snippets, or plugin manifests.
 
-Write `weights` and `recall` from Step 2 into `pocketbrain.config.json`. Keep `database.url` consistent with the chosen backend.
+Write `weights` and `recall` from Step 2 into `pocketbrain.config.json`.
 
 ## Step 4 — Configure the target agent(s)
 
@@ -131,7 +146,7 @@ npm run build
 
 Prefer `node /absolute/path/to/pocketbrain/dist/cli.js` for `stdio` until the package is installed from npm. `npx -y pocketbrain-mcp` is equivalent once the package is available. HTTP mode: `npx pocketbrain-http` or `node dist/http.js`, endpoint `http://127.0.0.1:8787/mcp`.
 
-When the backend is Turso, add `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` to the agent's environment. When the backend is local SQLite and those variables are unset, PocketBrain uses `file:./pocketbrain.db`.
+When the backend is Turso, keep credentials in Tier 1 or `~/.pocketbrain/.env`. Do not add `POCKETBRAIN_AUTH_TOKEN` to project MCP JSON. When the backend is local SQLite and those variables are unset, PocketBrain uses `file:./pocketbrain.db`.
 
 ### Cursor
 
@@ -165,7 +180,7 @@ HTTP `/mcp`:
 
 Plugin install: this repo ships `.cursor-plugin/plugin.json` and `.cursor-plugin/marketplace.json`. Copy skills from `skills/` if the user wants them without the full plugin.
 
-Turso `stdio`: set `POCKETBRAIN_DB_URL` to the `libsql://` URL and `POCKETBRAIN_AUTH_TOKEN` from the secret vault, not from committed JSON.
+Turso `stdio`: keep the `libsql://` URL and token in the OS environment, agent vault, or `~/.pocketbrain/.env`. Do not put them in `.cursor/mcp.json`.
 
 ### Claude Code
 
@@ -361,7 +376,7 @@ genie mcp add pocketbrain --url http://127.0.0.1:8787/mcp
 
 Workspace UI supports Streamable HTTP only, and the server must be reachable from the workspace (typically a Databricks App at `https://<server-url>/mcp`). Local `stdio` is CLI-only. Start HTTP with `npx pocketbrain-http` and confirm `GET /health`.
 
-For Turso on any agent, replace the `file:` URL with `libsql://<db>.turso.io` and supply `POCKETBRAIN_AUTH_TOKEN` through the environment or secret vault.
+For Turso on any agent, keep `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` in Tier 1 or `~/.pocketbrain/.env`. Do not write them into project MCP JSON.
 
 ## Step 5 — Smoke test and verify
 
@@ -439,9 +454,9 @@ POCKETBRAIN_AUTH_TOKEN    unset
 ### To Turso
 
 1. Use a **dedicated** Turso database. Do not mix PocketBrain tables into an unrelated production or market-data database.
-2. Set `database.url` to `libsql://<db>.turso.io` and/or set `POCKETBRAIN_DB_URL` to that URL.
-3. Put `POCKETBRAIN_AUTH_TOKEN` only in environment variables, the agent's secret vault, or a gitignored `.env`.
-4. Never write the token into `pocketbrain.config.json`, plugin manifests, or committed files.
+2. Set `POCKETBRAIN_DB_URL` to `libsql://<db>.turso.io` in Tier 1 or `~/.pocketbrain/.env`. Leave `pocketbrain.config.json` on a non-secret `file:` URL.
+3. Put `POCKETBRAIN_AUTH_TOKEN` only in the OS environment, the agent's secret vault, or `~/.pocketbrain/.env`.
+4. Never write the token or Turso URL into `pocketbrain.config.json`, MCP JSON, plugin manifests, or committed files.
 
 If the agent MCP snippets need updating, reuse the templates in Part 1, Step 4.
 
@@ -466,6 +481,7 @@ If verification fails, restore the previous file contents and report the error w
 
 ## Change log
 
+- 1.3 (2026-12-25): document two-tier Turso secret lookup and keep MCP JSON plus `pocketbrain.config.json` secret-free.
 - 1.2 (2026-12-25): point first-time setup at the `pocketbrain install` one-command installer.
 - 1.1 (2026-12-25): combined first-time setup and later config edits into this single `config` skill.
 - 1.0 (2026-12-25): first-time setup, backend switch, inspect/edit/validate/reset of `pocketbrain.config.json`.

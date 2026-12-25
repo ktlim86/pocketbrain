@@ -231,7 +231,7 @@ Installer targets:
 | GitHub Copilot | `.vscode/mcp.json` | VS Code user `mcp.json` | `.github/skills/` (project) |
 | Antigravity | `.agents/mcp_config.json` | `~/.gemini/antigravity/mcp_config.json` (also updates `~/.gemini/config/mcp_config.json` when that directory exists) | matching `skills/` folder |
 
-Turso tokens stay in the environment. The installer writes an env-var reference, never the raw `POCKETBRAIN_AUTH_TOKEN` value.
+Turso installs write the database URL and optional auth token only to `~/.pocketbrain/.env`. Project MCP JSON and `pocketbrain.config.json` stay secret-free.
 
 ### Guided setup with the `config` skill
 
@@ -242,7 +242,7 @@ The `config` skill lives at `skills/config/SKILL.md` (`name: config`). Use it fo
 3. Wire the target agent, then smoke-test `brain_save` + `brain_recall`.
 4. Keep secrets out of `pocketbrain.config.json` and git.
 
-Day-to-day tool use: `skills/pocketbrain/SKILL.md`. The root `SKILL.md` is the same core usage skill and points at `skills/config/`.
+Day-to-day tool use: `skills/pocketbrain/SKILL.md`. All packaged skills live under `skills/`.
 
 ### Build from a git clone
 
@@ -285,20 +285,27 @@ Override the port with `POCKETBRAIN_HTTP_PORT`.
 }
 ```
 
-Environment overrides:
+### Keeping Turso URL and API key safe
+
+PocketBrain looks up Turso credentials in two tiers:
+
+1. **Tier 1 (recommended):** `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` from the process or operating-system environment, including a shell profile, 1Password, keychain, or Grok Bot Vault.
+2. **Tier 2:** if either value is unset, PocketBrain loads `~/.pocketbrain/.env`, or `$POCKETBRAIN_ENV_FILE` when set. That file lives in the user home directory, outside every git repo. On POSIX systems, keep mode `0600`.
+
+Never store `POCKETBRAIN_AUTH_TOKEN` or a Turso URL in `pocketbrain.config.json`, `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, or `opencode.json`. Never commit `.env` or `~/.pocketbrain/.env`.
+
+Other overrides:
 
 - `POCKETBRAIN_CONFIG_PATH` — alternate config file
-- `POCKETBRAIN_DB_URL` — `file:./pocketbrain.db` or `libsql://...`
-- `POCKETBRAIN_AUTH_TOKEN` — Turso auth token (never commit this)
 - `POCKETBRAIN_HTTP_PORT` — HTTP listen port
 
-When `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` are unset, PocketBrain uses local SQLite.
+When both Turso variables are unset in Tier 1 and Tier 2, PocketBrain uses local SQLite from `pocketbrain.config.json`.
 
-Turso example (token stays in the environment):
+Turso example:
 
 ```bash
 export POCKETBRAIN_DB_URL="libsql://your-db.turso.io"
-export POCKETBRAIN_AUTH_TOKEN="..."   # secret vault or gitignored .env
+export POCKETBRAIN_AUTH_TOKEN="..."   # OS env, agent vault, or ~/.pocketbrain/.env
 ```
 
 Use a dedicated Turso database. Do not mix PocketBrain tables into an unrelated production or market-data database.
@@ -320,7 +327,7 @@ This repository is an installable plugin for multiple agents:
 
 ### Manual agent snippets
 
-Use these only when you cannot run the installer. Replace `/absolute/path/to/pocketbrain` with your clone path. For Turso, set `POCKETBRAIN_DB_URL` to `libsql://<db>.turso.io` and `POCKETBRAIN_AUTH_TOKEN` from the environment or secret vault. Start HTTP first when using `/mcp`: `npx pocketbrain-http`.
+Use these only when you cannot run the installer. Replace `/absolute/path/to/pocketbrain` with your clone path. For Turso, keep `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` in the OS environment, agent vault, or `~/.pocketbrain/.env`. Do not put them in project MCP JSON. Start HTTP first when using `/mcp`: `npx pocketbrain-http`.
 
 #### Cursor
 
@@ -340,22 +347,7 @@ stdio, local SQLite — `.cursor/mcp.json`:
 }
 ```
 
-stdio, Turso:
-
-```json
-{
-  "mcpServers": {
-    "pocketbrain": {
-      "command": "node",
-      "args": ["/absolute/path/to/pocketbrain/dist/cli.js"],
-      "env": {
-        "POCKETBRAIN_DB_URL": "libsql://your-db.turso.io",
-        "POCKETBRAIN_AUTH_TOKEN": "${env:POCKETBRAIN_AUTH_TOKEN}"
-      }
-    }
-  }
-}
-```
+stdio, Turso: use the same secret-free stdio snippet. PocketBrain reads the Turso URL and token from Tier 1 or `~/.pocketbrain/.env`.
 
 HTTP `/mcp`:
 
@@ -406,7 +398,7 @@ CLI: `claude mcp add pocketbrain -- node /absolute/path/to/pocketbrain/dist/cli.
 
 Plugin: `.claude-plugin/plugin.json` loads `.mcp.json` and `skills/`.
 
-Turso: add `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` to the same `env` object, with the token coming from the user environment rather than a committed file.
+Turso: keep the URL and token out of `.mcp.json`. Use Tier 1 or `~/.pocketbrain/.env`.
 
 #### Grok Bot / Grok Build
 
@@ -448,7 +440,7 @@ url = "http://127.0.0.1:8787/mcp"
 enabled = true
 ```
 
-Plugin: root `plugin.json` or `.cursor-plugin/plugin.json`. Turso uses the same env keys as Cursor.
+Plugin: root `plugin.json` or `.cursor-plugin/plugin.json`. Turso credentials stay in Tier 1 or `~/.pocketbrain/.env`, same as Cursor.
 
 #### OpenCode
 
@@ -471,7 +463,7 @@ stdio, local SQLite — `opencode.json`:
 }
 ```
 
-stdio, Turso: set `POCKETBRAIN_DB_URL` to the `libsql://` URL and `POCKETBRAIN_AUTH_TOKEN` to `"{env:POCKETBRAIN_AUTH_TOKEN}"`.
+stdio, Turso: keep the URL and token out of `opencode.json`. Use Tier 1 or `~/.pocketbrain/.env`.
 
 HTTP:
 
@@ -523,7 +515,7 @@ HTTP:
 }
 ```
 
-VS Code MCP config uses `.vscode/mcp.json` with a top-level `servers` object. Turso: add `POCKETBRAIN_DB_URL` and an env-var reference for `POCKETBRAIN_AUTH_TOKEN` under `env`.
+VS Code MCP config uses `.vscode/mcp.json` with a top-level `servers` object. Turso: keep the URL and token out of that file. Use Tier 1 or `~/.pocketbrain/.env`.
 
 #### Antigravity
 
@@ -555,7 +547,7 @@ HTTP:
 }
 ```
 
-Turso: put `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` in `env`.
+Turso: keep the URL and token out of Antigravity MCP JSON. Use Tier 1 or `~/.pocketbrain/.env`.
 
 #### Databricks Genie Code
 
@@ -586,7 +578,7 @@ npm run eval
 npm run build
 ```
 
-Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP MCP servers. Suite 14 checks plugin manifests and the `pocketbrain` / `config` skills. Suite 15 checks the CLI installer in isolated temp directories. `npm run eval` runs the 12-domain real-corpus benchmark. `npm run bench:external` is the opt-in SCAR / SciFact / LongMemEval-S / LoCoMo runner. `npm run setup` builds and starts the installer.
+Tests use Vitest and real SQLite files. Suite 9 checks config loading, including `~/.pocketbrain/.env` fallback and `process.env` precedence. Suite 10 starts the real stdio and HTTP MCP servers. Suite 14 checks plugin manifests and the `pocketbrain` / `config` skills. Suite 15 checks the CLI installer in isolated temp directories, including secret-free Turso installs. `npm run eval` runs the 12-domain real-corpus benchmark. `npm run bench:external` is the opt-in SCAR / SciFact / LongMemEval-S / LoCoMo runner. `npm run setup` builds and starts the installer.
 
 ## Release Version
 

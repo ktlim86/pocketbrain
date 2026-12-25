@@ -117,6 +117,15 @@ export const ENV_DB_URL = "POCKETBRAIN_DB_URL";
 /** Environment variable that overrides database.authToken. */
 export const ENV_AUTH_TOKEN = "POCKETBRAIN_AUTH_TOKEN";
 
+/** Environment variable that overrides the private home env-file path. */
+export const ENV_ENV_FILE = "POCKETBRAIN_ENV_FILE";
+
+/** Directory under the user home that stores the private PocketBrain env file. */
+export const HOME_ENV_DIRNAME = ".pocketbrain";
+
+/** Private env filename loaded from the user home directory. */
+export const HOME_ENV_FILENAME = ".env";
+
 /** Environment variable that overrides the HTTP listen port. */
 export const ENV_HTTP_PORT = "POCKETBRAIN_HTTP_PORT";
 

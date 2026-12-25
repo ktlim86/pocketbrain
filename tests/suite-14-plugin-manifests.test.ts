@@ -101,7 +101,7 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     for (const skillPath of SKILL_DIRS) {
       expect(existsSync(join(ROOT, skillPath)), skillPath).toBe(true);
     }
-    expect(existsSync(join(ROOT, "SKILL.md"))).toBe(true);
+    expect(existsSync(join(ROOT, "SKILL.md"))).toBe(false);
     expect(existsSync(join(ROOT, "mcp.json"))).toBe(true);
     expect(existsSync(join(ROOT, "skills/pocketbrain-init"))).toBe(false);
     expect(existsSync(join(ROOT, "skills/pocketbrain-config"))).toBe(false);
@@ -143,6 +143,7 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     ]) {
       expect(packageJson.files).toContain(entry);
     }
+    expect(packageJson.files).not.toContain("SKILL.md");
   });
 
   it("keeps the stdio MCP config free of hardcoded Turso tokens", () => {
