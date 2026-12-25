@@ -1,5 +1,5 @@
 import type {
-  DIGEST_MODES,
+  CITATION_SOURCE_TYPES,
   EDGE_RELATIONS,
   MEMORY_CONFIDENCES,
   MEMORY_COUNTERS,
@@ -19,11 +19,14 @@ export type MemoryConfidence = (typeof MEMORY_CONFIDENCES)[number];
 /** Graph relation stored in SQLite. */
 export type EdgeRelation = (typeof EDGE_RELATIONS)[number];
 
-/** Digest tool mode. */
-export type DigestMode = (typeof DIGEST_MODES)[number];
+/** Citation source type stored in SQLite. */
+export type CitationSourceType = (typeof CITATION_SOURCE_TYPES)[number];
 
 /** Anti-crammed counter name. */
 export type MemoryCounter = (typeof MEMORY_COUNTERS)[number];
+
+/** Soft archive or permanent hard delete. */
+export type ForgetMode = "soft" | "hard";
 
 /** Database connection settings after config and env resolution. */
 export interface DatabaseConfig {
@@ -98,7 +101,37 @@ export interface EdgeRecord {
   created_at: string;
 }
 
-/** Edge payload accepted by save and digest. */
+/** Row shape of the `citations` table. */
+export interface CitationRecord {
+  id: string;
+  source_url: string | null;
+  source_title: string | null;
+  source_type: CitationSourceType;
+  author: string | null;
+  published_at: string | null;
+  created_at: string;
+}
+
+/** Citation attached to a memory, including join-table fields. */
+export interface LinkedCitation extends CitationRecord {
+  memory_citation_id: string;
+  quote: string | null;
+  retrieved_at: string | null;
+  authoritative: boolean;
+}
+
+/** Citation payload accepted by save, digest, link, and apply. */
+export interface CitationInput {
+  source_url?: string;
+  source_title?: string;
+  source_type: CitationSourceType;
+  author?: string;
+  published_at?: string;
+  quote?: string;
+  retrieved_at?: string;
+}
+
+/** Edge payload accepted by save and link. */
 export interface EdgeInput {
   source_id?: string;
   target_id: string;
@@ -122,6 +155,8 @@ export interface SaveMemoryInput {
   supersedes_id?: string;
   metadata_json?: string | Record<string, unknown>;
   edges?: EdgeInput[];
+  citations?: CitationInput[];
+  valid_to?: string;
 }
 
 /** Input for `brain_recall`. */
@@ -135,6 +170,7 @@ export interface RecallInput {
   include_history?: boolean;
   include_refuted?: boolean;
   cross_domain?: boolean;
+  verified_only?: boolean;
 }
 
 /** Explanation of a cross-domain hop attached to a recalled memory. */
@@ -149,12 +185,14 @@ export interface BridgeExplanation {
   explanation: string;
 }
 
-/** Recalled memory plus live ranking diagnostics. */
+/** Recalled memory plus live ranking diagnostics and citations. */
 export interface RecalledMemory extends MemoryRecord {
   strength: number;
   relative_strength: number;
   fts_rank: number | null;
   bridges: BridgeExplanation[];
+  citations: LinkedCitation[];
+  authoritative_citation_count: number;
 }
 
 /** Result of `brain_recall`. */
@@ -165,7 +203,7 @@ export interface RecallResult {
   memories: RecalledMemory[];
 }
 
-/** Optional synthesized idea created during apply. */
+/** Optional synthesized idea created during link or apply. */
 export interface SynthesizeIdeaInput {
   title: string;
   content: string;
@@ -173,34 +211,128 @@ export interface SynthesizeIdeaInput {
   domain?: string;
   scope?: string;
   parent_ids: string[];
+  citations?: CitationInput[];
+  approved?: boolean;
 }
 
 /** Input for `brain_digest`. */
 export interface DigestInput {
-  mode: DigestMode;
   session_id: string;
   memory_id?: string;
   memory_ids?: string[];
   summary?: string;
   takeaways?: string;
+  content?: string;
+  citations?: CitationInput[];
   confidence?: MemoryConfidence;
+}
+
+/** Transparency receipt row returned by digest. */
+export interface DigestReceiptItem {
+  id: string;
+  title: string;
+  content: string;
+  summary: string | null;
+  confidence: MemoryConfidence;
+  authoritative_citation_count: number;
+}
+
+/** Result of `brain_digest`. */
+export interface DigestResult {
+  memories: MemoryRecord[];
+  receipt: DigestReceiptItem[];
+}
+
+/** Input for `brain_link`. */
+export interface LinkInput {
+  memory_id?: string;
+  memory_ids?: string[];
   edges?: EdgeInput[];
+  synthesize?: SynthesizeIdeaInput;
+}
+
+/** Transparency receipt returned by link. */
+export interface LinkReceipt {
+  memories: Array<{
+    id: string;
+    title: string;
+    content: string;
+    status: MemoryStatus;
+    confidence: MemoryConfidence;
+  }>;
+  edges: Array<{
+    id: string;
+    source_id: string;
+    target_id: string;
+    relation: EdgeRelation;
+    weight: number;
+    note: string | null;
+  }>;
+}
+
+/** Result of `brain_link`. */
+export interface LinkResult {
+  memories: MemoryRecord[];
+  edges: EdgeRecord[];
+  synthesized: MemoryRecord | null;
+  receipt: LinkReceipt;
+}
+
+/** Input for `brain_apply`. */
+export interface ApplyInput {
+  session_id: string;
+  memory_id?: string;
+  memory_ids?: string[];
   applied_to_id?: string;
   problem?: string;
   synthesize?: SynthesizeIdeaInput;
 }
 
-/** Result of `brain_digest`. */
-export interface DigestResult {
-  mode: DigestMode;
-  memories: MemoryRecord[];
+/** Applied memory plus citation diagnostics. */
+export interface AppliedMemory extends MemoryRecord {
+  citations: LinkedCitation[];
+  authoritative_citation_count: number;
+}
+
+/** Result of `brain_apply`. */
+export interface ApplyResult {
+  memories: AppliedMemory[];
   edges: EdgeRecord[];
   synthesized: MemoryRecord | null;
+  warnings: string[];
+}
+
+/** Input for `brain_forget`. */
+export interface ForgetInput {
+  memory_id?: string;
+  memory_ids?: string[];
+  all?: boolean;
+  confirm_all?: boolean;
+  scope?: string;
+  hard?: boolean;
+  reason?: string;
+  force?: boolean;
+}
+
+/** Transparency receipt row returned by forget. */
+export interface ForgetReceiptItem {
+  id: string;
+  title: string;
+  content: string;
+  mode: ForgetMode;
+  reason: string | null;
+}
+
+/** Result of `brain_forget`. */
+export interface ForgetResult {
+  receipt: ForgetReceiptItem[];
+  skipped_pinned: Array<{ id: string; title: string; content: string }>;
 }
 
 /** Result of `brain_save`. */
 export interface SaveResult {
   memory: MemoryRecord;
+  citations: LinkedCitation[];
   superseded: MemoryRecord | null;
   edges: EdgeRecord[];
 }

@@ -56,7 +56,6 @@ describe("Suite 9 — External config & SQLite/Turso switching", () => {
       await brain.recall({ query: "Custom rank visited", session_id: "c-v1" });
       await brain.recall({ query: "Custom rank visited", session_id: "c-v2" });
       await brain.digest({
-        mode: "digest",
         session_id: "c-d1",
         memory_id: digestedId,
         summary: "customranktoken digested",

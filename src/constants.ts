@@ -44,8 +44,23 @@ export const CROSS_DOMAIN_RELATIONS = [
   "inspires",
 ] as const;
 
-/** Digest tool modes. */
-export const DIGEST_MODES = ["digest", "apply"] as const;
+/** Allowed citation source types stored in the `citations.source_type` column. */
+export const CITATION_SOURCE_TYPES = [
+  "web",
+  "paper",
+  "official_docs",
+  "repo_code",
+  "conversation",
+  "image_paste",
+  "user_stated",
+] as const;
+
+/** Source types that never count as authoritative without an http(s) URL. */
+export const NON_AUTHORITATIVE_SOURCE_TYPES = [
+  "conversation",
+  "image_paste",
+  "user_stated",
+] as const;
 
 /** Counter names that are anti-crammed per session_id. */
 export const MEMORY_COUNTERS = ["visit", "digest", "apply"] as const;
@@ -100,7 +115,7 @@ export const DEFAULT_HTTP_PORT = 8787;
 export const MCP_SERVER_NAME = "pocketbrain";
 
 /** MCP server version advertised to clients. */
-export const MCP_SERVER_VERSION = "1.0.0";
+export const MCP_SERVER_VERSION = "2.0.0";
 
 /** Default edge weight when a caller does not supply one. */
 export const DEFAULT_EDGE_WEIGHT = 1;

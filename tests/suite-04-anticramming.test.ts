@@ -24,13 +24,11 @@ describe("Suite 4 — Anti-cramming cap", () => {
         session_id: "same-session",
       });
       await fixture.brain.digest({
-        mode: "digest",
         session_id: "same-session",
         memory_id: id,
         summary: "anticramtoken processed",
       });
-      await fixture.brain.digest({
-        mode: "apply",
+      await fixture.brain.apply({
         session_id: "same-session",
         memory_id: id,
       });
@@ -46,12 +44,10 @@ describe("Suite 4 — Anti-cramming cap", () => {
       session_id: "new-session",
     });
     await fixture.brain.digest({
-      mode: "digest",
       session_id: "new-session",
       memory_id: id,
     });
-    await fixture.brain.digest({
-      mode: "apply",
+    await fixture.brain.apply({
       session_id: "new-session",
       memory_id: id,
     });

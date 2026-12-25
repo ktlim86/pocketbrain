@@ -106,26 +106,20 @@ export async function ingestScar(
         kind: "concept",
         domain: record.system_b_domain,
       });
-      await brain.digest({
-        mode: "digest",
-        session_id: `scar-map-${record.id}-${index}`,
+      await brain.link({
         memory_id: leftId,
         edges: [{ target_id: rightId, relation: "analogous_to" }],
       });
     }
 
-    await brain.digest({
-      mode: "digest",
-      session_id: `scar-bridge-${record.id}`,
+    await brain.link({
       memory_id: aId,
       edges: [
         { target_id: bridgeId, relation: "mechanism_bridge" },
         { target_id: bId, relation: "analogous_to" },
       ],
     });
-    await brain.digest({
-      mode: "digest",
-      session_id: `scar-bridge-b-${record.id}`,
+    await brain.link({
       memory_id: bId,
       edges: [{ target_id: bridgeId, relation: "mechanism_bridge" }],
     });

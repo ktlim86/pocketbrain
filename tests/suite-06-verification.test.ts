@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createBrainFixture, saveMemory, type BrainFixture } from "./helpers.js";
+import { createBrainFixture, saveMemory, webCitation, type BrainFixture } from "./helpers.js";
 
 describe("Suite 6 — Checking & verifying new information", () => {
   let fixture: BrainFixture | undefined;
@@ -23,10 +23,10 @@ describe("Suite 6 — Checking & verifying new information", () => {
     expect(before?.confidence).toBe("unverified");
 
     await fixture.brain.digest({
-      mode: "digest",
       session_id: "verify-true",
       memory_id: id,
       summary: "Verified: water boils at 100C at 1 atm.",
+      citations: [webCitation("boiling-point")],
       confidence: "verified",
     });
 
@@ -58,7 +58,6 @@ describe("Suite 6 — Checking & verifying new information", () => {
     expect(popular?.visit_count).toBe(20);
 
     await fixture.brain.digest({
-      mode: "digest",
       session_id: "refute-direct",
       memory_id: id,
       summary: "Refuted by measurement.",
@@ -93,6 +92,7 @@ describe("Suite 6 — Checking & verifying new information", () => {
       kind: "concept",
       domain: "medicine",
       confidence: "verified",
+      citations: [webCitation("clinical-evidence")],
     });
 
     for (let index = 0; index < 20; index += 1) {
@@ -102,9 +102,7 @@ describe("Suite 6 — Checking & verifying new information", () => {
       });
     }
 
-    await fixture.brain.digest({
-      mode: "digest",
-      session_id: "refute-edge",
+    await fixture.brain.link({
       memory_id: evidenceId,
       edges: [
         {

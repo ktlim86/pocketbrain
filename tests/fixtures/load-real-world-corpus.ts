@@ -106,7 +106,6 @@ export async function loadRealWorldCorpus(brain: PocketBrain): Promise<LoadedCor
       });
     }
     await brain.digest({
-      mode: "digest",
       session_id: `${myth.id}-refute`,
       memory_id: myth.id,
       summary: `Refuted after verification: ${memory.title}`,
@@ -115,9 +114,7 @@ export async function loadRealWorldCorpus(brain: PocketBrain): Promise<LoadedCor
   }
 
   for (const edge of corpus.edges) {
-    await brain.digest({
-      mode: "digest",
-      session_id: `corpus-edge-${edge.source_id}-${edge.target_id}`,
+    await brain.link({
       memory_id: edge.source_id,
       edges: [
         {
@@ -127,6 +124,12 @@ export async function loadRealWorldCorpus(brain: PocketBrain): Promise<LoadedCor
           note: edge.note,
         },
       ],
+    });
+    // v1 loaded edges through brain_digest, which incremented digested_count.
+    // Keep that strength signal so suite 11 ranking stays reproducible.
+    await brain.digest({
+      session_id: `corpus-edge-${edge.source_id}-${edge.target_id}`,
+      memory_id: edge.source_id,
     });
   }
 
@@ -155,5 +158,15 @@ function toSaveInput(memory: CorpusMemory): SaveMemoryInput {
     status: memory.status,
     confidence: memory.confidence,
     pinned: memory.pinned,
+    citations:
+      memory.confidence === "verified"
+        ? [
+            {
+              source_type: "web",
+              source_url: `https://example.com/pocketbrain-corpus/${memory.id}`,
+              source_title: memory.title,
+            },
+          ]
+        : undefined,
   };
 }

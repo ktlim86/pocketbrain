@@ -94,7 +94,7 @@ export interface InstallResult {
   smoke?: SmokeResult;
 }
 
-const SKILL_NAMES = ["pocketbrain", "config"] as const;
+const SKILL_NAMES = ["pocketbrain", "apply", "config"] as const;
 
 /**
  * Parse `pocketbrain install` flags, including comma-separated and repeatable `--agent`.

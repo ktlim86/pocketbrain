@@ -45,7 +45,14 @@ describe("Suite 10 — Dual MCP transport end-to-end smoke tests", () => {
 
     const tools = await stdioClient.listTools();
     const names = tools.tools.map((tool) => tool.name).sort();
-    expect(names).toEqual(["brain_digest", "brain_recall", "brain_save"]);
+    expect(names).toEqual([
+      "brain_apply",
+      "brain_digest",
+      "brain_forget",
+      "brain_link",
+      "brain_recall",
+      "brain_save",
+    ]);
 
     const lifecycle = await runLifecycle(stdioClient, "stdio");
     expect(lifecycle.savedTitle).toBe("stdio lifecycle concept");
@@ -77,7 +84,7 @@ describe("Suite 10 — Dual MCP transport end-to-end smoke tests", () => {
     await httpClient.connect(transport);
 
     const tools = await httpClient.listTools();
-    expect(tools.tools).toHaveLength(3);
+    expect(tools.tools).toHaveLength(6);
 
     const lifecycle = await runLifecycle(httpClient, "http");
     expect(lifecycle.recalled).toBe(true);
@@ -177,26 +184,37 @@ async function runLifecycle(
     await client.callTool({
       name: "brain_digest",
       arguments: {
-        mode: "digest",
         session_id: `${label}-digest-1`,
         memory_id: saved.memory.id,
         summary: `${label} processed takeaway`,
-        confidence: "verified",
-        edges: [
+        citations: [
           {
-            target_id: mechanism.memory.id,
-            relation: "mechanism_bridge",
+            source_type: "web",
+            source_url: `https://example.com/pocketbrain/${label}-lifecycle`,
+            source_title: `${label} lifecycle source`,
           },
         ],
+        confidence: "verified",
       },
     }),
-  ) as { memories: Array<{ summary: string | null }> };
+  ) as { memories: Array<{ summary: string | null }>; receipt: Array<{ id: string; title: string; content: string }> };
 
   await client.callTool({
-    name: "brain_digest",
+    name: "brain_link",
     arguments: {
-      mode: "digest",
-      session_id: `${label}-digest-2`,
+      memory_id: saved.memory.id,
+      edges: [
+        {
+          target_id: mechanism.memory.id,
+          relation: "mechanism_bridge",
+        },
+      ],
+    },
+  });
+
+  await client.callTool({
+    name: "brain_link",
+    arguments: {
       memory_id: sibling.memory.id,
       edges: [
         {
@@ -209,9 +227,8 @@ async function runLifecycle(
 
   const applied = parseToolJson(
     await client.callTool({
-      name: "brain_digest",
+      name: "brain_apply",
       arguments: {
-        mode: "apply",
         session_id: `${label}-apply-1`,
         memory_id: saved.memory.id,
         applied_to_id: sibling.memory.id,

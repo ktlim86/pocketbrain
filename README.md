@@ -6,14 +6,14 @@ Your pocket-size second brain that you carry with you.
 
 PocketBrain is a lightweight, SQLite-first and Turso-compatible Second Brain Model Context Protocol (MCP) server and agent plugin. It stores concepts, preferences, mechanisms, and ideas, then recalls them with live memory strength. It needs no external search server and no AI embedding model.
 
-Agents talk to PocketBrain through three MCP tools: `brain_save`, `brain_recall`, and `brain_digest`. The same codebase runs against a local SQLite file or a remote Turso database.
+Agents talk to PocketBrain through six MCP tools: `brain_save`, `brain_recall`, `brain_digest`, `brain_link`, `brain_apply`, and `brain_forget`. The same codebase runs against a local SQLite file or a remote Turso database.
 
 ## Architecture
 
 ```
   AI assistant / coding agent
             |
-            |  MCP tools: brain_save, brain_recall, brain_digest
+            |  MCP tools: brain_save, brain_recall, brain_digest, brain_link, brain_apply, brain_forget
             v
    +------------------+     +------------------+
    | stdio transport  |     | HTTP POST /mcp   |
@@ -31,7 +31,7 @@ Agents talk to PocketBrain through three MCP tools: `brain_save`, `brain_recall`
      file:./pocketbrain.db   libsql://<db>.turso.io
               \              /
                v            v
-        memories | memories_fts (FTS5 + Porter) | edges
+        memories | memories_fts (FTS5 + Porter) | edges | citations | memory_citations
 ```
 
 ```mermaid
@@ -43,7 +43,7 @@ flowchart TB
   Client["@libsql/client"]
   SQLite["Local SQLite file:./pocketbrain.db"]
   Turso["Turso libsql://..."]
-  Tables["memories + memories_fts + edges"]
+  Tables["memories + memories_fts + edges + citations + memory_citations"]
 
   Agent --> Stdio
   Agent --> Http
@@ -58,13 +58,15 @@ flowchart TB
 
 ### Storage layer
 
-PocketBrain keeps three tables:
+PocketBrain keeps five tables. v1.0.0 databases stay compatible: existing `memories`, `memories_fts`, and `edges` rows are left intact, and the citation tables are created with `CREATE TABLE IF NOT EXISTS`.
 
 | Table | Role |
 |-------|------|
-| `memories` | Concepts, notes, preferences, tasks, ideas, mechanisms, and rules, plus visit / digest / apply counters and `confidence` |
+| `memories` | Concepts, notes, preferences, tasks, ideas, mechanisms, and rules, plus visit / digest / apply counters, `confidence`, and optional `valid_to` expiry |
 | `memories_fts` | SQLite Full-Text Search 5 (FTS5) index with Porter stemming (`porter unicode61`) |
 | `edges` | Cross-domain concept links such as `mechanism_bridge`, `analogous_to`, and `inspires` |
+| `citations` | Deduplicated sources. Authoritative web links are unique on `source_url` |
+| `memory_citations` | Join table from memories to citations, unique on `(memory_id, citation_id)` |
 
 `@libsql/client` talks to both backends, so local SQLite (`file:./pocketbrain.db`) and remote Turso (`libsql://...`) share the exact same schema and TypeScript code.
 
@@ -83,8 +85,10 @@ Anti-cramming: each counter increments by at most `+1` per `session_id`. Repeati
 `confidence` states:
 
 - `unverified` — stored, not yet checked
-- `verified` — checked and kept
+- `verified` — checked and kept. Requires at least one authoritative citation with an `http://` or `https://` `source_url`
 - `refuted` — hidden from default recall
+
+`conversation`, `image_paste`, and `user_stated` sources without an http(s) URL are never authoritative.
 
 ### Retrieval ranking
 
@@ -106,9 +110,12 @@ Default result count is `recall.top_k = 10`.
 
 | Tool | Purpose |
 |------|---------|
-| `brain_save` | Store a concept, preference, mechanism, idea, task, note, or rule |
-| `brain_recall` | Full-text recall with live strength ranking and optional cross-domain hops |
-| `brain_digest` | Process (`mode=digest`) or apply (`mode=apply`) memories |
+| `brain_save` | Store raw information, optional citations, and optional `valid_to` |
+| `brain_recall` | Full-text recall with live strength ranking, citations, expiry hiding, and optional `verified_only` / cross-domain hops |
+| `brain_digest` | Distill raw saves into takeaways and citations. Suitable for a scheduled cron job |
+| `brain_link` | Connect existing memories and optionally propose a candidate idea |
+| `brain_apply` | Apply concepts to a problem and warn when a memory is unverified or uncited |
+| `brain_forget` | Manually soft-archive or hard-delete specific memories, or all memories after `confirm_all: true` |
 
 `brain_save` example:
 
@@ -136,13 +143,23 @@ Default result count is `recall.top_k = 10`.
 
 ```json
 {
-  "mode": "digest",
   "session_id": "session-2026-12-25",
   "memory_id": "<id from brain_save>",
   "summary": "Strict TypeScript is a project rule.",
+  "citations": [
+    {
+      "source_type": "official_docs",
+      "source_url": "https://www.typescriptlang.org/tsconfig/#strict",
+      "source_title": "strict"
+    }
+  ],
   "confidence": "verified"
 }
 ```
+
+Digest, Link, and Forget return a transparency receipt with every affected memory's `id`, `title`, and `content`.
+
+When the user asks to forget memories, the agent must present a multiple-choice question first: forget specific records, or forget all records (and confirm soft archive versus permanent hard delete). `brain_forget({ all: true })` is rejected unless `confirm_all: true`. After forget runs, show every dropped record's `id`, `title`, `content`, `mode`, and `reason`.
 
 ### Scoped memory and preferences
 
@@ -158,7 +175,7 @@ Save a preference with `kind: "preference"`. When a preference changes, save the
 
 ### Cross-domain linking and synthesis
 
-Save a shared mechanism, link domains with `mechanism_bridge` or `analogous_to` edges, then recall with `cross_domain: true`. After applying a foreign pattern, `brain_digest` `mode=apply` can synthesize a candidate idea from `parent_ids`.
+Save a shared mechanism, link domains with `brain_link` using `mechanism_bridge` or `analogous_to` edges, then recall with `cross_domain: true`. After applying a foreign pattern, `brain_apply` can synthesize a candidate idea from `parent_ids`. Synthesized ideas default to `status: "candidate"` and `confidence: "unverified"`.
 
 ### Verified benchmarks
 
@@ -198,7 +215,7 @@ Runtime: Node.js 20+ and npm.
 
 ### Quick install
 
-The installer writes Model Context Protocol (MCP) config and copies the `pocketbrain` and `config` skills. It merges only the `pocketbrain` server entry and leaves every other server untouched.
+The installer writes Model Context Protocol (MCP) config and copies the `pocketbrain`, `apply`, and `config` skills. It merges only the `pocketbrain` server entry and leaves every other server untouched.
 
 ```bash
 npx github:ktlim86/pocketbrain install
@@ -322,7 +339,8 @@ This repository is an installable plugin for multiple agents:
 | `.claude-plugin/plugin.json` | Claude Code plugin manifest |
 | `.claude-plugin/marketplace.json` | Claude Code marketplace entry |
 | `.mcp.json` and `mcp.json` | stdio MCP server config |
-| `skills/pocketbrain/` | Core usage skill |
+| `skills/pocketbrain/` | Core usage skill for Save, Digest, Link, Apply, and Forget |
+| `skills/apply/` | Manual apply-to-this-problem skill |
 | `skills/config/` | First-time setup and later config edits |
 
 ### Manual agent snippets
@@ -578,10 +596,11 @@ npm run eval
 npm run build
 ```
 
-Tests use Vitest and real SQLite files. Suite 9 checks config loading, including `~/.pocketbrain/.env` fallback and `process.env` precedence. Suite 10 starts the real stdio and HTTP MCP servers. Suite 14 checks plugin manifests and the `pocketbrain` / `config` skills. Suite 15 checks the CLI installer in isolated temp directories, including secret-free Turso installs. `npm run eval` runs the 12-domain real-corpus benchmark. `npm run bench:external` is the opt-in SCAR / SciFact / LongMemEval-S / LoCoMo runner. `npm run setup` builds and starts the installer.
+Tests use Vitest and real SQLite files. Suite 9 checks config loading, including `~/.pocketbrain/.env` fallback and `process.env` precedence. Suite 10 starts the real stdio and HTTP MCP servers. Suite 14 checks plugin manifests and the `pocketbrain` / `apply` / `config` skills. Suite 15 checks the CLI installer in isolated temp directories, including secret-free Turso installs. Suites 16–19 cover citations, expiry, forget receipts, and v1 database migration. `npm run eval` runs the 12-domain real-corpus benchmark. `npm run bench:external` is the opt-in SCAR / SciFact / LongMemEval-S / LoCoMo runner. `npm run setup` builds and starts the installer.
 
 ## Release Version
 
-Current version: **1.0.0**
+Current version: **2.0.0**
 
+- **2.0.0** — Authoritative citations, six 1-to-1 MCP tools, transparency receipts, `valid_to` expiry, and manual `brain_forget` (specific records or confirmed forget-all). Ranking stays BM25 plus the existing `strength_boost`.
 - **1.0.0** — PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, the `config` skill for setup and later edits, and the `pocketbrain install` one-command installer.

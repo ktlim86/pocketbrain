@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { PocketBrain } from "./brain.js";
 import {
-  DIGEST_MODES,
+  CITATION_SOURCE_TYPES,
   EDGE_RELATIONS,
   MCP_SERVER_NAME,
   MCP_SERVER_VERSION,
@@ -10,7 +10,14 @@ import {
   MEMORY_KINDS,
   MEMORY_STATUSES,
 } from "./constants.js";
-import type { DigestInput, RecallInput, SaveMemoryInput } from "./types.js";
+import type {
+  ApplyInput,
+  DigestInput,
+  ForgetInput,
+  LinkInput,
+  RecallInput,
+  SaveMemoryInput,
+} from "./types.js";
 
 const edgeSchema = z.object({
   source_id: z.string().optional(),
@@ -20,8 +27,29 @@ const edgeSchema = z.object({
   note: z.string().optional(),
 });
 
+const citationSchema = z.object({
+  source_url: z.string().optional(),
+  source_title: z.string().optional(),
+  source_type: z.enum(CITATION_SOURCE_TYPES),
+  author: z.string().optional(),
+  published_at: z.string().optional(),
+  quote: z.string().optional(),
+  retrieved_at: z.string().optional(),
+});
+
+const synthesizeSchema = z.object({
+  title: z.string(),
+  content: z.string(),
+  summary: z.string().optional(),
+  domain: z.string().optional(),
+  scope: z.string().optional(),
+  parent_ids: z.array(z.string()),
+  citations: z.array(citationSchema).optional(),
+  approved: z.boolean().optional(),
+});
+
 /**
- * Create an MCP server that exposes the three PocketBrain tools.
+ * Create an MCP server that exposes the six PocketBrain tools.
  *
  * @param brain - Open PocketBrain instance.
  * @returns Configured MCP server.
@@ -36,7 +64,7 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
     "brain_save",
     {
       description:
-        "Save a new memory (concept, preference, mechanism, idea, task, note, or rule). Optional supersedes_id evolves a preference or fact.",
+        "Save raw information. Optional citations[] and valid_to. confidence=verified requires an authoritative http(s) citation.",
       inputSchema: {
         title: z.string().describe("Short human-readable title"),
         content: z.string().describe("Full memory content"),
@@ -56,6 +84,8 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
           .describe("Existing memory id that this save supersedes"),
         metadata_json: z.string().optional(),
         edges: z.array(edgeSchema).optional(),
+        citations: z.array(citationSchema).optional(),
+        valid_to: z.string().optional().describe("Optional ISO-8601 expiry timestamp"),
         id: z.string().optional(),
       },
     },
@@ -66,7 +96,7 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
     "brain_recall",
     {
       description:
-        "Recall memories with full-text search, live strength ranking, scope/kind/domain filters, and optional cross-domain bridging.",
+        "Recall memories with full-text search, live strength ranking, citations, expiry hiding, and optional verified_only / cross-domain filters.",
       inputSchema: {
         query: z.string().optional().describe("Full-text query"),
         session_id: z
@@ -78,6 +108,7 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
         top_k: z.number().int().positive().optional(),
         include_history: z.boolean().optional(),
         include_refuted: z.boolean().optional(),
+        verified_only: z.boolean().optional(),
         cross_domain: z
           .boolean()
           .optional()
@@ -91,31 +122,70 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
     "brain_digest",
     {
       description:
-        "Process memories. mode=digest writes takeaways, links, and verification. mode=apply records problem-solving use and optional idea synthesis.",
+        "Digest raw saved memories into takeaways. Attach citations, optionally update content/confidence, and return a full transparency receipt.",
       inputSchema: {
-        mode: z.enum(DIGEST_MODES),
         session_id: z.string(),
         memory_id: z.string().optional(),
         memory_ids: z.array(z.string()).optional(),
         summary: z.string().optional(),
         takeaways: z.string().optional(),
+        content: z.string().optional(),
+        citations: z.array(citationSchema).optional(),
         confidence: z.enum(MEMORY_CONFIDENCES).optional(),
-        edges: z.array(edgeSchema).optional(),
-        applied_to_id: z.string().optional(),
-        problem: z.string().optional(),
-        synthesize: z
-          .object({
-            title: z.string(),
-            content: z.string(),
-            summary: z.string().optional(),
-            domain: z.string().optional(),
-            scope: z.string().optional(),
-            parent_ids: z.array(z.string()),
-          })
-          .optional(),
       },
     },
     async (args) => jsonResult(await brain.digest(args as DigestInput)),
+  );
+
+  server.registerTool(
+    "brain_link",
+    {
+      description:
+        "Link existing memories with edges and optionally propose a candidate synthesized idea. Returns a receipt of every affected memory and edge.",
+      inputSchema: {
+        memory_id: z.string().optional(),
+        memory_ids: z.array(z.string()).optional(),
+        edges: z.array(edgeSchema).optional(),
+        synthesize: synthesizeSchema.optional(),
+      },
+    },
+    async (args) => jsonResult(await brain.link(args as LinkInput)),
+  );
+
+  server.registerTool(
+    "brain_apply",
+    {
+      description:
+        "Apply processed or linked concepts to a real problem. Increments applied_count and warns when a memory is unverified or uncited.",
+      inputSchema: {
+        session_id: z.string(),
+        memory_id: z.string().optional(),
+        memory_ids: z.array(z.string()).optional(),
+        applied_to_id: z.string().optional(),
+        problem: z.string().optional(),
+        synthesize: synthesizeSchema.optional(),
+      },
+    },
+    async (args) => jsonResult(await brain.apply(args as ApplyInput)),
+  );
+
+  server.registerTool(
+    "brain_forget",
+    {
+      description:
+        "Manually forget memories. Soft-archive by default, or hard-delete with hard: true. Supports targeted ids or all: true with confirm_all: true. Pinned memories require force: true.",
+      inputSchema: {
+        memory_id: z.string().optional(),
+        memory_ids: z.array(z.string()).optional(),
+        all: z.boolean().optional(),
+        confirm_all: z.boolean().optional(),
+        scope: z.string().optional(),
+        hard: z.boolean().optional(),
+        reason: z.string().optional(),
+        force: z.boolean().optional(),
+      },
+    },
+    async (args) => jsonResult(await brain.forget(args as ForgetInput)),
   );
 
   return server;

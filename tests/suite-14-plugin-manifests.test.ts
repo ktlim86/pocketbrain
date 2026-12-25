@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const EXPECTED_VERSION = "1.0.0";
+const EXPECTED_VERSION = "2.0.0";
 const SKILL_DIRS = [
   "skills/pocketbrain/SKILL.md",
+  "skills/apply/SKILL.md",
   "skills/config/SKILL.md",
 ] as const;
 
@@ -107,16 +108,21 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
     expect(existsSync(join(ROOT, "skills/pocketbrain-config"))).toBe(false);
   });
 
-  it("registers the pocketbrain and config skills with frontmatter", () => {
-    const expectedNames = ["pocketbrain", "config"];
+  it("registers the pocketbrain, apply, and config skills with frontmatter", () => {
+    const expectedNames = ["pocketbrain", "apply", "config"];
     for (const [index, skillPath] of SKILL_DIRS.entries()) {
       const text = readText(skillPath);
       expect(text.startsWith("---\n")).toBe(true);
       expect(text).toContain(`name: ${expectedNames[index]}`);
       expect(text).toMatch(/^description: .+/m);
-      expect(text).toMatch(/^Version: 1\.\d+/m);
+      expect(text).toMatch(/^Version: \d+\.\d+/m);
       expect(text).toContain("## Change log");
     }
+    const pocketbrain = readText("skills/pocketbrain/SKILL.md");
+    expect(pocketbrain).toContain("brain_forget");
+    expect(pocketbrain).toContain("Forget specific records");
+    expect(pocketbrain).toContain("Forget all records");
+    expect(pocketbrain).toContain("confirm_all");
   });
 
   it("exposes clean bin entrypoints and packages plugin files", () => {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PocketBrain } from "../src/brain.js";
 import { DEFAULT_CONFIG } from "../src/config.js";
-import type { PocketBrainConfig, SaveMemoryInput } from "../src/types.js";
+import type { CitationInput, PocketBrainConfig, SaveMemoryInput } from "../src/types.js";
 
 /** Temporary PocketBrain fixture backed by a real SQLite file. */
 export interface BrainFixture {
@@ -60,6 +60,20 @@ export async function saveMemory(
 ): Promise<string> {
   const result = await brain.save(input);
   return result.memory.id;
+}
+
+/**
+ * Build an authoritative https citation for tests that need verified confidence.
+ *
+ * @param slug - Unique path fragment.
+ * @returns Citation payload with an https source_url.
+ */
+export function webCitation(slug: string): CitationInput {
+  return {
+    source_type: "web",
+    source_url: `https://example.com/pocketbrain/${slug}`,
+    source_title: slug,
+  };
 }
 
 /**

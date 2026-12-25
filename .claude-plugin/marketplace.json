@@ -5,14 +5,14 @@
   },
   "metadata": {
     "description": "PocketBrain second-brain MCP plugin marketplace",
-    "version": "1.0.0"
+    "version": "2.0.0"
   },
   "plugins": [
     {
       "name": "pocketbrain",
       "source": ".",
-      "description": "SQLite-first, Turso-compatible second brain MCP server with pocketbrain and config skills.",
-      "version": "1.0.0"
+      "description": "SQLite-first, Turso-compatible second brain MCP server with pocketbrain, apply, and config skills.",
+      "version": "2.0.0"
     }
   ]
 }

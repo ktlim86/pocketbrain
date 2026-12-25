@@ -1,12 +1,12 @@
 import {
-  DIGEST_MODES,
+  CITATION_SOURCE_TYPES,
   EDGE_RELATIONS,
   MEMORY_CONFIDENCES,
   MEMORY_KINDS,
   MEMORY_STATUSES,
 } from "./constants.js";
 import type {
-  DigestMode,
+  CitationSourceType,
   EdgeRelation,
   MemoryConfidence,
   MemoryKind,
@@ -91,16 +91,21 @@ export function requireRelation(value: unknown): EdgeRelation {
 }
 
 /**
- * Assert that a value is a digest mode.
+ * Assert that a value is one of the allowed citation source types.
  *
- * @param value - Candidate mode.
- * @returns Typed digest mode.
+ * @param value - Candidate source type.
+ * @returns Typed citation source type.
  */
-export function requireDigestMode(value: unknown): DigestMode {
-  if (typeof value !== "string" || !DIGEST_MODES.includes(value as DigestMode)) {
-    throw new Error(`mode must be one of: ${DIGEST_MODES.join(", ")}.`);
+export function requireCitationSourceType(value: unknown): CitationSourceType {
+  if (
+    typeof value !== "string" ||
+    !CITATION_SOURCE_TYPES.includes(value as CitationSourceType)
+  ) {
+    throw new Error(
+      `source_type must be one of: ${CITATION_SOURCE_TYPES.join(", ")}.`,
+    );
   }
-  return value as DigestMode;
+  return value as CitationSourceType;
 }
 
 /**
@@ -117,4 +122,40 @@ export function normalizePinned(value: unknown): number {
     return 1;
   }
   throw new Error("pinned must be a boolean or 0/1.");
+}
+
+/**
+ * Validate an optional ISO-8601 timestamp.
+ *
+ * @param value - Candidate timestamp.
+ * @param field - Field name for the error message.
+ * @returns Canonical ISO timestamp, or null when omitted.
+ */
+export function optionalIsoTimestamp(
+  value: string | undefined,
+  field: string,
+): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const trimmed = requireNonEmptyString(value, field);
+  const parsed = Date.parse(trimmed);
+  if (Number.isNaN(parsed)) {
+    throw new Error(`${field} must be a valid ISO-8601 timestamp.`);
+  }
+  return new Date(parsed).toISOString();
+}
+
+/**
+ * Return true when a URL is an authoritative http(s) web link.
+ *
+ * @param sourceUrl - Candidate source URL.
+ * @returns Whether the URL can back a verified memory.
+ */
+export function isAuthoritativeSourceUrl(sourceUrl: string | null | undefined): boolean {
+  if (!sourceUrl) {
+    return false;
+  }
+  const trimmed = sourceUrl.trim().toLowerCase();
+  return trimmed.startsWith("http://") || trimmed.startsWith("https://");
 }
