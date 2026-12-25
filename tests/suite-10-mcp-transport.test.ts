@@ -66,7 +66,7 @@ describe("Suite 10 — Dual MCP transport end-to-end smoke tests", () => {
     const brain = await PocketBrain.open({
       database: { url: dbUrl },
       weights: { w_apply: 4.0, w_digest: 3.0, w_visit: 1.0 },
-      recall: { top_k: 10 },
+      recall: { top_k: 10, strength_boost: 0.25, candidate_limit: 100 },
     });
     httpHandle = await startHttpServer({ port: 0, brain });
 

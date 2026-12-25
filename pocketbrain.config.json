@@ -8,6 +8,8 @@
     "w_visit": 1.0
   },
   "recall": {
-    "top_k": 10
+    "top_k": 10,
+    "strength_boost": 0.25,
+    "candidate_limit": 100
   }
 }

@@ -41,6 +41,8 @@ export interface StrengthWeights {
 /** Recall settings loaded from config. */
 export interface RecallConfig {
   top_k: number;
+  strength_boost: number;
+  candidate_limit: number;
 }
 
 /** Fully resolved PocketBrain configuration. */
