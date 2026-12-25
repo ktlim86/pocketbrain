@@ -46,7 +46,8 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     domain,
     kind,
     content='memories',
-    content_rowid='rowid'
+    content_rowid='rowid',
+    tokenize = 'porter unicode61'
   )`,
   `CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
     INSERT INTO memories_fts(rowid, title, content, summary, domain, kind)

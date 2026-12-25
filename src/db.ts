@@ -1,5 +1,6 @@
 import { createClient, type Client, type InValue, type Row } from "@libsql/client";
 import { buildLibsqlClientConfig } from "./config.js";
+import { FTS_TOKENIZE } from "./constants.js";
 import { SCHEMA_STATEMENTS } from "./schema.js";
 import type { EdgeRecord, MemoryRecord, PocketBrainConfig } from "./types.js";
 
@@ -25,6 +26,36 @@ export async function initializeSchema(client: Client): Promise<void> {
   for (const statement of SCHEMA_STATEMENTS) {
     await client.execute(statement);
   }
+  await ensurePorterFtsTokenizer(client);
+}
+
+/**
+ * Rebuild memories_fts when an existing database still uses the v1 tokenizer.
+ * CREATE VIRTUAL TABLE IF NOT EXISTS cannot change tokenize options in place.
+ *
+ * @param client - Open libsql client.
+ */
+async function ensurePorterFtsTokenizer(client: Client): Promise<void> {
+  const existing = await client.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memories_fts'",
+  );
+  const sql = existing.rows[0]?.sql;
+  if (typeof sql !== "string") {
+    return;
+  }
+  if (sql.toLowerCase().includes(FTS_TOKENIZE)) {
+    return;
+  }
+
+  await client.execute("DROP TABLE IF EXISTS memories_fts");
+  const createFts = SCHEMA_STATEMENTS.find((statement) =>
+    statement.includes("CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts"),
+  );
+  if (!createFts) {
+    throw new Error("memories_fts DDL is missing from SCHEMA_STATEMENTS.");
+  }
+  await client.execute(createFts);
+  await client.execute("INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')");
 }
 
 /**

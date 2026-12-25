@@ -19,6 +19,13 @@ import { loadConfig } from "./config.js";
 import { openDatabase, rowToEdge, rowToMemory } from "./db.js";
 import { toFtsMatchQuery } from "./fts.js";
 import {
+  blendedScore,
+  bm25Relevance,
+  candidateSqlLimit,
+  inheritedBridgeScore,
+  relevanceTied,
+} from "./ranking.js";
+import {
   computeMedianStrength,
   computeRelativeStrength,
   computeStrength,
@@ -190,37 +197,53 @@ export class PocketBrain {
     }
 
     const medianStrength = await this.liveMedianStrength();
-    const candidates = await this.searchCandidates(query, input);
+    const candidates = await this.searchCandidates(query, input, topK);
     const visible = candidates.filter((memory) =>
       this.isVisible(memory, input.include_history === true, input.include_refuted === true),
     );
+    const hasTextQuery = toFtsMatchQuery(query).length > 0;
 
     const ranked = visible
-      .map((memory) => ({
-        memory,
-        strength: computeStrength(memory, this.config.weights),
-        fts_rank: memoryFtsRank(memory),
-      }))
+      .map((memory) => {
+        const strength = computeStrength(memory, this.config.weights);
+        const ftsRank = memoryFtsRank(memory);
+        return {
+          memory,
+          strength,
+          fts_rank: ftsRank,
+          score: this.rankScore(hasTextQuery, ftsRank, strength),
+          hops: 0,
+          seedScore: 0,
+          seedId: "",
+        };
+      })
       .sort((left, right) => compareRanked(left, right));
 
     const selected = selectWithColdStartAndPinned(ranked, topK);
     const bridgesById = new Map<string, BridgeExplanation[]>();
 
     if (input.cross_domain === true) {
-      const expanded = await this.expandCrossDomain(selected.map((item) => item.memory));
+      const expanded = await this.expandCrossDomain(
+        selected.map((item) => ({ memory: item.memory, score: item.score })),
+      );
       for (const extra of expanded.memories) {
-        if (!selected.some((item) => item.memory.id === extra.id)) {
+        if (!selected.some((item) => item.memory.id === extra.memory.id)) {
           if (
             this.isVisible(
-              extra,
+              extra.memory,
               input.include_history === true,
               input.include_refuted === true,
             )
           ) {
+            const strength = computeStrength(extra.memory, this.config.weights);
             selected.push({
-              memory: extra,
-              strength: computeStrength(extra, this.config.weights),
+              memory: extra.memory,
+              strength,
               fts_rank: null,
+              score: extra.score,
+              hops: extra.hops,
+              seedScore: extra.seedScore,
+              seedId: extra.seedId,
             });
           }
         }
@@ -231,31 +254,60 @@ export class PocketBrain {
     }
 
     const now = nowIso();
-    const memories: RecalledMemory[] = [];
+    const memories: Array<RecalledMemory & { score: number }> = [];
+    const bumpedById = new Map<string, { memory: MemoryRecord; strength: number }>();
     for (const item of selected) {
       const bumped = await this.bumpCounter(item.memory.id, "visit", sessionId, now);
       const strength = computeStrength(bumped, this.config.weights);
+      bumpedById.set(bumped.id, { memory: bumped, strength });
+    }
+
+    const seedScoreById = new Map<string, number>();
+    for (const item of selected) {
+      if (item.hops > 0) {
+        continue;
+      }
+      const bumped = bumpedById.get(item.memory.id);
+      if (!bumped) {
+        continue;
+      }
+      seedScoreById.set(
+        item.memory.id,
+        this.rankScore(hasTextQuery, item.fts_rank, bumped.strength),
+      );
+    }
+
+    for (const item of selected) {
+      const bumped = bumpedById.get(item.memory.id);
+      if (!bumped) {
+        continue;
+      }
+      const score =
+        item.hops > 0
+          ? inheritedBridgeScore(
+              seedScoreById.get(item.seedId) ?? item.seedScore,
+              item.hops,
+              bumped.strength,
+              this.config.recall.strength_boost,
+            )
+          : this.rankScore(hasTextQuery, item.fts_rank, bumped.strength);
       memories.push({
-        ...bumped,
-        strength,
-        relative_strength: computeRelativeStrength(strength, medianStrength),
+        ...bumped.memory,
+        strength: bumped.strength,
+        relative_strength: computeRelativeStrength(bumped.strength, medianStrength),
         fts_rank: item.fts_rank,
-        bridges: bridgesById.get(bumped.id) ?? [],
+        bridges: bridgesById.get(bumped.memory.id) ?? [],
+        score,
       });
     }
 
-    memories.sort((left, right) => {
-      if (right.strength !== left.strength) {
-        return right.strength - left.strength;
-      }
-      return (left.fts_rank ?? 0) - (right.fts_rank ?? 0);
-    });
+    memories.sort((left, right) => compareRanked(left, right));
 
     return {
       query,
       top_k: topK,
       median_strength: medianStrength,
-      memories,
+      memories: memories.map((item) => omitScore(item)),
     };
   }
 
@@ -378,10 +430,17 @@ export class PocketBrain {
    */
   async liveMedianStrength(): Promise<number> {
     const result = await this.client.execute(
-      "SELECT * FROM memories WHERE status = 'active'",
+      "SELECT visit_count, digested_count, applied_count FROM memories WHERE status = 'active'",
     );
     const strengths = result.rows.map((row) =>
-      computeStrength(rowToMemory(row), this.config.weights),
+      computeStrength(
+        {
+          visit_count: Number(row.visit_count),
+          digested_count: Number(row.digested_count),
+          applied_count: Number(row.applied_count),
+        },
+        this.config.weights,
+      ),
     );
     return computeMedianStrength(strengths);
   }
@@ -392,6 +451,7 @@ export class PocketBrain {
   private async searchCandidates(
     query: string,
     input: RecallInput,
+    topK: number,
   ): Promise<Array<MemoryRecord & { fts_rank?: number | null }>> {
     const filters: string[] = [];
     const args: InValue[] = [];
@@ -420,12 +480,15 @@ export class PocketBrain {
       );
     }
 
+    const limit = candidateSqlLimit(this.config.recall.candidate_limit, topK);
     const result = await this.client.execute({
       sql: `SELECT m.*, bm25(memories_fts) AS fts_rank
             FROM memories_fts
             JOIN memories m ON m.rowid = memories_fts.rowid
-            WHERE memories_fts MATCH ? ${where}`,
-      args: [match, ...args],
+            WHERE memories_fts MATCH ? ${where}
+            ORDER BY bm25(memories_fts) ASC
+            LIMIT ?`,
+      args: [match, ...args, limit],
     });
     return result.rows.map((row) =>
       Object.assign(rowToMemory(row), {
@@ -454,37 +517,109 @@ export class PocketBrain {
   /**
    * Traverse 1–2 hops across mechanism nodes and cross-domain relations.
    */
-  private async expandCrossDomain(seeds: MemoryRecord[]): Promise<{
-    memories: MemoryRecord[];
+  private async expandCrossDomain(
+    seeds: Array<{ memory: MemoryRecord; score: number }>,
+  ): Promise<{
+    memories: Array<{
+      memory: MemoryRecord;
+      score: number;
+      hops: number;
+      seedScore: number;
+      seedId: string;
+    }>;
     bridges: Map<string, BridgeExplanation[]>;
   }> {
-    const found = new Map<string, MemoryRecord>();
+    const found = new Map<
+      string,
+      {
+        memory: MemoryRecord;
+        score: number;
+        hops: number;
+        seedScore: number;
+        seedId: string;
+      }
+    >();
     const bridges = new Map<string, BridgeExplanation[]>();
-    const seedIds = new Set(seeds.map((memory) => memory.id));
-    let frontier = [...seeds];
+    const seedIds = new Set(seeds.map((seed) => seed.memory.id));
+    let frontier: Array<{
+      memory: MemoryRecord;
+      seedScore: number;
+      hops: number;
+      seedId: string;
+    }> = seeds.map((seed) => ({
+      memory: seed.memory,
+      seedScore: seed.score,
+      hops: 0,
+      seedId: seed.memory.id,
+    }));
 
     for (let hop = CROSS_DOMAIN_MIN_HOPS; hop <= CROSS_DOMAIN_MAX_HOPS; hop += 1) {
-      const nextFrontier: MemoryRecord[] = [];
+      const nextFrontier: Array<{
+        memory: MemoryRecord;
+        seedScore: number;
+        hops: number;
+        seedId: string;
+      }> = [];
       for (const node of frontier) {
-        const neighbors = await this.crossDomainNeighbors(node);
+        const neighbors = await this.crossDomainNeighbors(node.memory);
         for (const neighbor of neighbors) {
           if (seedIds.has(neighbor.memory.id) && hop === 1) {
             // Still record the bridge explanation on the seed when useful.
           }
-          const explanation = buildBridgeExplanation(node, neighbor, hop);
+          const explanation = buildBridgeExplanation(node.memory, neighbor, hop);
           const existing = bridges.get(neighbor.memory.id) ?? [];
           existing.push(explanation);
           bridges.set(neighbor.memory.id, existing);
 
-          if (!found.has(neighbor.memory.id) && !seedIds.has(neighbor.memory.id)) {
-            found.set(neighbor.memory.id, neighbor.memory);
-            nextFrontier.push(neighbor.memory);
+          const extraStrength = computeStrength(neighbor.memory, this.config.weights);
+          const inherited = inheritedBridgeScore(
+            node.seedScore,
+            hop,
+            extraStrength,
+            this.config.recall.strength_boost,
+          );
+          const previous = found.get(neighbor.memory.id);
+          if (!seedIds.has(neighbor.memory.id)) {
+            if (!previous || inherited > previous.score) {
+              found.set(neighbor.memory.id, {
+                memory: neighbor.memory,
+                score: inherited,
+                hops: hop,
+                seedScore: node.seedScore,
+                seedId: node.seedId,
+              });
+            }
+          }
+
+          const alreadyQueued = nextFrontier.some(
+            (item) => item.memory.id === neighbor.memory.id,
+          );
+          if (!seedIds.has(neighbor.memory.id) && !previous) {
+            nextFrontier.push({
+              memory: neighbor.memory,
+              seedScore: node.seedScore,
+              hops: hop,
+              seedId: node.seedId,
+            });
           } else if (
             neighbor.memory.kind === MECHANISM_KIND &&
-            !nextFrontier.some((item) => item.id === neighbor.memory.id)
+            !alreadyQueued
           ) {
-            nextFrontier.push(neighbor.memory);
-            found.set(neighbor.memory.id, neighbor.memory);
+            nextFrontier.push({
+              memory: neighbor.memory,
+              seedScore: node.seedScore,
+              hops: hop,
+              seedId: node.seedId,
+            });
+            if (!seedIds.has(neighbor.memory.id) && !found.has(neighbor.memory.id)) {
+              found.set(neighbor.memory.id, {
+                memory: neighbor.memory,
+                score: inherited,
+                hops: hop,
+                seedScore: node.seedScore,
+                seedId: node.seedId,
+              });
+            }
           }
         }
       }
@@ -492,6 +627,25 @@ export class PocketBrain {
     }
 
     return { memories: [...found.values()], bridges };
+  }
+
+  /**
+   * Rank score for a candidate: blended relevance when a text query is present,
+   * otherwise live strength alone.
+   */
+  private rankScore(
+    hasTextQuery: boolean,
+    ftsRank: number | null,
+    strength: number,
+  ): number {
+    if (!hasTextQuery) {
+      return strength;
+    }
+    return blendedScore(
+      bm25Relevance(ftsRank),
+      strength,
+      this.config.recall.strength_boost,
+    );
   }
 
   /**
@@ -778,6 +932,18 @@ function timestampColumnFor(counter: MemoryCounter): string {
 }
 
 /**
+ * Drop the internal ranking score before returning a recalled memory.
+ *
+ * @param item - Recalled memory plus blended score.
+ * @returns Public recalled memory.
+ */
+function omitScore(item: RecalledMemory & { score: number }): RecalledMemory {
+  const { score: _score, ...memory } = item;
+  void _score;
+  return memory;
+}
+
+/**
  * Read an attached FTS rank from a search candidate.
  */
 function memoryFtsRank(
@@ -787,12 +953,25 @@ function memoryFtsRank(
 }
 
 /**
- * Sort by live strength descending, then by FTS rank (lower bm25 is better).
+ * Sort by blended score descending, then by FTS rank (lower bm25 is better).
  */
 function compareRanked(
-  left: { strength: number; fts_rank: number | null },
-  right: { strength: number; fts_rank: number | null },
+  left: { score: number; strength: number; fts_rank: number | null },
+  right: { score: number; strength: number; fts_rank: number | null },
 ): number {
+  if (left.fts_rank !== null && right.fts_rank !== null) {
+    const leftRelevance = bm25Relevance(left.fts_rank);
+    const rightRelevance = bm25Relevance(right.fts_rank);
+    if (
+      relevanceTied(leftRelevance, rightRelevance) &&
+      right.strength !== left.strength
+    ) {
+      return right.strength - left.strength;
+    }
+  }
+  if (right.score !== left.score) {
+    return right.score - left.score;
+  }
   if (right.strength !== left.strength) {
     return right.strength - left.strength;
   }

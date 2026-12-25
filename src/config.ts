@@ -24,6 +24,8 @@ export const DEFAULT_CONFIG: PocketBrainConfig = {
   },
   recall: {
     top_k: 10,
+    strength_boost: 0.25,
+    candidate_limit: 100,
   },
 };
 
@@ -79,6 +81,16 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
     DEFAULT_CONFIG.recall.top_k,
     "recall.top_k",
   );
+  const strengthBoost = readNonNegativeNumber(
+    input.recall?.strength_boost,
+    DEFAULT_CONFIG.recall.strength_boost,
+    "recall.strength_boost",
+  );
+  const candidateLimit = readPositiveInteger(
+    input.recall?.candidate_limit,
+    DEFAULT_CONFIG.recall.candidate_limit,
+    "recall.candidate_limit",
+  );
 
   return {
     database: {
@@ -92,6 +104,8 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
     },
     recall: {
       top_k: topK,
+      strength_boost: strengthBoost,
+      candidate_limit: candidateLimit,
     },
   };
 }
@@ -156,6 +170,28 @@ function readPositiveNumber(
   }
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error(`Config field ${field} must be a finite number.`);
+  }
+  return value;
+}
+
+/**
+ * Read a finite number that is zero or greater, falling back when omitted.
+ *
+ * @param value - Candidate config value.
+ * @param fallback - Default when value is undefined.
+ * @param field - Field name used in error messages.
+ * @returns A finite number greater than or equal to 0.
+ */
+function readNonNegativeNumber(
+  value: unknown,
+  fallback: number,
+  field: string,
+): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Config field ${field} must be a finite number >= 0.`);
   }
   return value;
 }

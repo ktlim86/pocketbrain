@@ -43,7 +43,7 @@ The HTTP endpoint is `http://127.0.0.1:8787/mcp`. Override the port with `POCKET
 {
   "database": { "url": "file:./pocketbrain.db" },
   "weights": { "w_apply": 4.0, "w_digest": 3.0, "w_visit": 1.0 },
-  "recall": { "top_k": 10 }
+  "recall": { "top_k": 10, "strength_boost": 0.25, "candidate_limit": 100 }
 }
 ```
 

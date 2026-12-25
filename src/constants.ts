@@ -59,6 +59,9 @@ export const CROSS_DOMAIN_MIN_HOPS = 1;
 /** Maximum hop count for cross-domain graph traversal. */
 export const CROSS_DOMAIN_MAX_HOPS = 2;
 
+/** FTS5 tokenizer that stems morphological variants on SQLite and Turso. */
+export const FTS_TOKENIZE = "porter unicode61";
+
 /**
  * Cold-start memories remain visible during recall even when their live
  * strength sits below the current median. A memory is cold-start when it is
