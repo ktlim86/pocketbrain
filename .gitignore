@@ -21,6 +21,10 @@ pocketbrain.db*
 coverage/
 .vitest/
 
+# External benchmark downloads (never commit licensed datasets)
+tests/external-benchmarks/data/
+.benchmarks-cache/
+
 # Logs
 *.log
 npm-debug.log*
