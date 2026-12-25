@@ -74,10 +74,11 @@ Runtime: Node.js 20+ and npm. See `ENV.MD`.
 npm install
 npm run typecheck
 npm test
+npm run eval
 npm run build
 ```
 
-Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP MCP servers.
+Tests use Vitest and real SQLite files. Suite 10 starts the real stdio and HTTP MCP servers. `npm run eval` runs the 12-domain real-corpus benchmark (Recall@5, MRR, cross-domain precision, leakage, and 1,000-row latency).
 
 ## Release Version
 
