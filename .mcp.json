@@ -1,8 +1,9 @@
 {
   "mcpServers": {
     "pocketbrain": {
+      "type": "stdio",
       "command": "npx",
-      "args": ["pocketbrain-mcp"]
+      "args": ["-y", "pocketbrain-mcp"]
     }
   }
 }

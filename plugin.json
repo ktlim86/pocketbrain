@@ -1,12 +1,14 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pocketbrain",
   "version": "1.0.0",
-  "description": "Pocket-size second brain MCP plugin for coding agents.",
-  "mcpServers": {
-    "pocketbrain": {
-      "command": "npx",
-      "args": ["pocketbrain-mcp"]
-    }
+  "description": "Pocket-size second brain MCP plugin with pocketbrain usage and config skills.",
+  "author": {
+    "name": "PocketBrain"
   },
-  "skills": ["./SKILL.md"]
+  "license": "MIT",
+  "homepage": "https://github.com/ktlim86/pocketbrain",
+  "repository": "https://github.com/ktlim86/pocketbrain",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
 }

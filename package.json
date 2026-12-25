@@ -8,17 +8,22 @@
     "node": ">=20"
   },
   "bin": {
+    "pocketbrain": "./dist/cli.js",
     "pocketbrain-mcp": "./dist/cli.js",
     "pocketbrain-http": "./dist/http.js"
   },
   "files": [
     "dist",
+    "skills",
     "pocketbrain.config.json",
     "SKILL.md",
     "README.md",
     "LICENSE",
     "plugin.json",
-    ".mcp.json"
+    ".mcp.json",
+    "mcp.json",
+    ".cursor-plugin",
+    ".claude-plugin"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

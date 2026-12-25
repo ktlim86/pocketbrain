@@ -1,11 +1,13 @@
 {
   "name": "pocketbrain",
   "version": "1.0.0",
-  "description": "PocketBrain second-brain MCP server for Claude Code.",
-  "mcpServers": {
-    "pocketbrain": {
-      "command": "npx",
-      "args": ["pocketbrain-mcp"]
-    }
-  }
+  "description": "PocketBrain second-brain MCP server for Claude Code, with pocketbrain and config skills.",
+  "author": {
+    "name": "PocketBrain"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/ktlim86/pocketbrain",
+  "repository": "https://github.com/ktlim86/pocketbrain",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
 }
