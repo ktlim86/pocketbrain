@@ -1,0 +1,14 @@
+{
+  "name": "pocketbrain",
+  "version": "1.0.0",
+  "description": "Pocket-size second brain MCP plugin for Cursor and Grok Bot.",
+  "author": {
+    "name": "PocketBrain"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/ktlim86/pocketbrain",
+  "repository": "https://github.com/ktlim86/pocketbrain",
+  "keywords": ["mcp", "memory", "sqlite", "turso", "second-brain"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}
