@@ -1,6 +1,6 @@
 {
   "name": "pocketbrain",
-  "version": "2.0.0",
+  "version": "1.1.0",
   "description": "PocketBrain second-brain MCP server for Claude Code, with pocketbrain, apply, and config skills.",
   "author": {
     "name": "PocketBrain"

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const EXPECTED_VERSION = "2.0.0";
+const EXPECTED_VERSION = "1.1.0";
 const SKILL_DIRS = [
   "skills/pocketbrain/SKILL.md",
   "skills/apply/SKILL.md",

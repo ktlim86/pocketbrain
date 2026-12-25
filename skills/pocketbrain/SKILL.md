@@ -5,7 +5,7 @@ description: Use PocketBrain as a practical second brain. Recall first, save raw
 
 # PocketBrain skill
 
-Version: 2.0 (2026-12-25)
+Version: 1.1.0 (2026-12-25)
 
 Use PocketBrain as the agent's durable second brain. Call the six Model Context Protocol (MCP) tools: `brain_save`, `brain_recall`, `brain_digest`, `brain_link`, `brain_apply`, and `brain_forget`. Do not invent a parallel memory store.
 
@@ -132,6 +132,6 @@ Treat new information as `unverified` until checked. Popularity (`visit_count`) 
 
 ## Change log
 
-- 2.0 (2026-12-25): five-verb model, six MCP tools, authoritative citations, transparency receipts, and user-chosen forget (specific vs all).
+- 1.1.0 (2026-12-25): five-verb model, six MCP tools, authoritative citations, transparency receipts, and user-chosen forget (specific vs all).
 - 1.1 (2026-12-25): rewrite as a practical agent playbook for recall-first, selective save, and digest/link workflows.
 - 1.0 (2026-12-25): plugin copy of the core PocketBrain usage skill, with frontmatter for agent skill discovery.

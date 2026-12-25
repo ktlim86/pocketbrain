@@ -10,7 +10,7 @@ describe("Suite 1 — Schema & FTS5 sync", () => {
     fixture = undefined;
   });
 
-  it("initializes the v2 schema idempotently", async () => {
+  it("initializes the 1.1.0 schema idempotently", async () => {
     fixture = await createBrainFixture();
     await initializeSchema(fixture.brain.client);
     await initializeSchema(fixture.brain.client);

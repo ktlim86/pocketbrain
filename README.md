@@ -609,7 +609,7 @@ Tests use Vitest and real SQLite files. Suite 9 checks config loading, including
 
 ## Release Version
 
-Current version: **2.0.0**
+Current version: **1.1.0**
 
-- **2.0.0** — Authoritative citations, six 1-to-1 MCP tools, transparency receipts, `valid_to` expiry, and manual `brain_forget` (specific records or confirmed forget-all). Ranking stays BM25 plus the existing `strength_boost`.
+- **1.1.0** — Authoritative citations, six 1-to-1 MCP tools, transparency receipts, `valid_to` expiry, and manual `brain_forget` (specific records or confirmed forget-all). Ranking stays BM25 plus the existing `strength_boost`.
 - **1.0.0** — PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, the `config` skill for setup and later edits, and the `pocketbrain install` one-command installer.

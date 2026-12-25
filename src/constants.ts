@@ -115,7 +115,7 @@ export const DEFAULT_HTTP_PORT = 8787;
 export const MCP_SERVER_NAME = "pocketbrain";
 
 /** MCP server version advertised to clients. */
-export const MCP_SERVER_VERSION = "2.0.0";
+export const MCP_SERVER_VERSION = "1.1.0";
 
 /** Default edge weight when a caller does not supply one. */
 export const DEFAULT_EDGE_WEIGHT = 1;

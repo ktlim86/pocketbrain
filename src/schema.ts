@@ -1,7 +1,7 @@
 /**
- * SQLite schema for PocketBrain v2.
+ * SQLite schema for PocketBrain 1.1.0.
  * Core v1 tables stay intact: memories, memories_fts, edges.
- * v2 adds citations and memory_citations without rewriting existing rows.
+ * 1.1.0 adds citations and memory_citations without rewriting existing rows.
  * FTS5 stays in sync through AFTER INSERT / UPDATE / DELETE triggers.
  */
 

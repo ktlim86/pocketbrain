@@ -481,7 +481,7 @@ If verification fails, restore the previous file contents and report the error w
 
 ## Change log
 
-- 1.4 (2026-12-25): point daily use at the six v2 MCP tools and the `apply` skill.
+- 1.4 (2026-12-25): point daily use at the six 1.1.0 MCP tools and the `apply` skill.
 - 1.3 (2026-12-25): document two-tier Turso secret lookup and keep MCP JSON plus `pocketbrain.config.json` secret-free.
 - 1.2 (2026-12-25): point first-time setup at the `pocketbrain install` one-command installer.
 - 1.1 (2026-12-25): combined first-time setup and later config edits into this single `config` skill.
