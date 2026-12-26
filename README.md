@@ -2,6 +2,8 @@
 
 Your pocket-size second brain that you carry with you.
 
+> **Prototype disclaimer:** PocketBrain is a prototype. Results generated are for testing purposes only. Full verification has not been completed yet.
+
 ## What is PocketBrain?
 
 PocketBrain is a lightweight, SQLite-first and Turso-compatible Second Brain Model Context Protocol (MCP) server and agent plugin. It stores concepts, preferences, mechanisms, and ideas, then recalls them with live memory strength. It needs no external search server and no AI embedding model.
