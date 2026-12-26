@@ -48,11 +48,17 @@ export interface RecallConfig {
   candidate_limit: number;
 }
 
+/** Save-time content guards loaded from config. */
+export interface SaveConfig {
+  min_content_chars: number;
+}
+
 /** Fully resolved PocketBrain configuration. */
 export interface PocketBrainConfig {
   database: DatabaseConfig;
   weights: StrengthWeights;
   recall: RecallConfig;
+  save: SaveConfig;
 }
 
 /** Optional libsql client construction result used by config tests. */
@@ -157,6 +163,7 @@ export interface SaveMemoryInput {
   edges?: EdgeInput[];
   citations?: CitationInput[];
   valid_to?: string;
+  allow_short?: boolean;
 }
 
 /** Input for `brain_recall`. */
@@ -335,4 +342,15 @@ export interface SaveResult {
   citations: LinkedCitation[];
   superseded: MemoryRecord | null;
   edges: EdgeRecord[];
+}
+
+/** Structured rejection returned when `brain_save` blocks thin content. */
+export interface SaveRejection {
+  saved: false;
+  rejected: true;
+  reason: "content_too_short";
+  measured_non_url_chars: number;
+  min_content_chars: number;
+  has_link: boolean;
+  message: string;
 }

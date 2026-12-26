@@ -121,7 +121,7 @@ Default result count is `recall.top_k = 10`.
 
 | Tool | Purpose |
 |------|---------|
-| `brain_save` | Store raw information, optional citations, and optional `valid_to` |
+| `brain_save` | Store raw information, optional citations, and optional `valid_to`. Fetch/read any shared link into `content` first. Thin saves are blocked unless `allow_short: true`. |
 | `brain_recall` | Full-text recall with live strength ranking, citations, expiry hiding, and optional `verified_only` / cross-domain hops |
 | `brain_digest` | Distill raw saves into takeaways and citations. Suitable for a scheduled cron job |
 | `brain_link` | Connect existing memories and optionally propose a candidate idea |
@@ -133,7 +133,7 @@ Default result count is `recall.top_k = 10`.
 ```json
 {
   "title": "Prefer TypeScript strict mode",
-  "content": "This project uses TypeScript strict mode and Node 20+.",
+  "content": "This project uses TypeScript strict mode and Node 20+. The raw note records the compiler rule, the Node runtime floor, and why later digest should keep those constraints when recalling project tooling decisions.",
   "kind": "preference",
   "scope": "project:pocketbrain",
   "domain": "tooling"
@@ -266,7 +266,7 @@ Turso installs write the database URL and optional auth token only to `~/.pocket
 The `config` skill lives at `skills/config/SKILL.md` (`name: config`). Use it for a walkthrough, later edits, or a reset:
 
 1. Choose local SQLite (`file:./pocketbrain.db`) or Turso (`libsql://...`).
-2. Keep the locked `pocketbrain.config.json` defaults, or customize weights / recall values.
+2. Keep the locked `pocketbrain.config.json` defaults, or customize weights / recall / save values.
 3. Wire the target agent, then smoke-test `brain_save` + `brain_recall`.
 4. Keep secrets out of `pocketbrain.config.json` and git.
 
@@ -309,9 +309,12 @@ Override the port with `POCKETBRAIN_HTTP_PORT`.
 {
   "database": { "url": "file:./pocketbrain.db" },
   "weights": { "w_apply": 4.0, "w_digest": 3.0, "w_visit": 1.0 },
-  "recall": { "top_k": 10, "strength_boost": 0.25, "candidate_limit": 100 }
+  "recall": { "top_k": 10, "strength_boost": 0.25, "candidate_limit": 100 },
+  "save": { "min_content_chars": 200 }
 }
 ```
+
+`save.min_content_chars` is the minimum non-URL `content` length for `brain_save` (default `200`). Bare `http(s)://` URLs are stripped before measuring, so a long link plus a tiny stub cannot bypass the guard. Omit the key to keep `200`. Set `0` to disable the guard. `brain_save` accepts `allow_short: true` only when the user explicitly confirms they want to store a short note as-is. If a save is blocked, fetch/read any shared link into `content`, or prompt the user for more description so `brain_digest` can work better.
 
 ### Keeping Turso URL and API key safe
 

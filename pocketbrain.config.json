@@ -11,5 +11,8 @@
     "top_k": 10,
     "strength_boost": 0.25,
     "candidate_limit": 100
+  },
+  "save": {
+    "min_content_chars": 200
   }
 }

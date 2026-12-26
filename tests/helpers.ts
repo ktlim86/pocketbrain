@@ -24,6 +24,7 @@ export async function createBrainFixture(
   overrides?: Partial<PocketBrainConfig> & {
     weights?: PocketBrainConfig["weights"];
     recall?: PocketBrainConfig["recall"];
+    save?: PocketBrainConfig["save"];
   },
 ): Promise<BrainFixture> {
   const dir = mkdtempSync(join(tmpdir(), "pocketbrain-"));
@@ -33,6 +34,7 @@ export async function createBrainFixture(
     database: { url: dbUrl, ...(overrides?.database ?? {}) },
     weights: overrides?.weights ?? { ...DEFAULT_CONFIG.weights },
     recall: overrides?.recall ?? { ...DEFAULT_CONFIG.recall },
+    save: overrides?.save ?? { min_content_chars: 0 },
   };
   const brain = await PocketBrain.open(config);
   return {

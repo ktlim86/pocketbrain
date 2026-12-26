@@ -5,7 +5,7 @@ description: Set up or change PocketBrain configuration. Use for first-time inst
 
 # PocketBrain config skill
 
-Version: 1.4 (2026-12-25)
+Version: 1.5 (2026-12-26)
 
 Use this skill for the full PocketBrain configuration lifecycle: first-time setup and later edits. Do not invent a second memory store. After configuration, use the `pocketbrain` skill for day-to-day `brain_save`, `brain_recall`, `brain_digest`, `brain_link`, `brain_apply`, and `brain_forget`. Use the `apply` skill when the user asks to apply recalled concepts to a current problem.
 
@@ -27,7 +27,8 @@ Locked defaults (keep these unless the user explicitly customizes):
 {
   "database": { "url": "file:./pocketbrain.db" },
   "weights": { "w_apply": 4.0, "w_digest": 3.0, "w_visit": 1.0 },
-  "recall": { "top_k": 10, "strength_boost": 0.25, "candidate_limit": 100 }
+  "recall": { "top_k": 10, "strength_boost": 0.25, "candidate_limit": 100 },
+  "save": { "min_content_chars": 200 }
 }
 ```
 
@@ -65,6 +66,7 @@ PocketBrain never needs the Turso token in a project file.
 | `recall.top_k` | `10` | Default number of memories `brain_recall` returns when the caller does not pass `top_k`. |
 | `recall.strength_boost` | `0.25` | Mild live-strength multiplier on top of text relevance. `0` ranks by relevance only. |
 | `recall.candidate_limit` | `100` | Maximum full-text candidates fetched before ranking. Larger values search deeper and can be slower. |
+| `save.min_content_chars` | `200` | Minimum non-URL `content` length for `brain_save`. Bare `http(s)://` URLs are stripped before measuring. `0` disables the guard. Callers may pass `allow_short: true` only after the user explicitly confirms a short note. |
 
 Live strength is computed at query time:
 
@@ -82,8 +84,9 @@ Validate every edited value before saving. If any value is invalid, explain the 
 - `weights.w_apply`, `weights.w_digest`, `weights.w_visit` must be finite numbers
 - `recall.top_k` and `recall.candidate_limit` must be positive integers
 - `recall.strength_boost` must be a finite number `>= 0`
+- `save.min_content_chars` must be an integer `>= 0`. Omit the key to keep the default `200`. Set `0` to disable the thin-content guard.
 
-Write clean JSON: 2-space indent, stable key order (`database`, `weights`, `recall`), trailing newline.
+Write clean JSON: 2-space indent, stable key order (`database`, `weights`, `recall`, `save`), trailing newline.
 
 ---
 
@@ -386,7 +389,7 @@ For Turso on any agent, keep `POCKETBRAIN_DB_URL` and `POCKETBRAIN_AUTH_TOKEN` i
 ```json
 {
   "title": "PocketBrain config smoke test",
-  "content": "pocketbrain-config-smoke-token confirms the backend can write.",
+  "content": "pocketbrain-config-smoke-token confirms the backend can write. This smoke test stores a longer raw note so the default save.min_content_chars guard accepts the capture. The note records that config loaded, the backend wrote the row, and recall can find the smoke token.",
   "kind": "note",
   "scope": "session:pocketbrain-config"
 }
@@ -431,6 +434,7 @@ weights.w_visit           current=1.0                       default=1.0
 recall.top_k              current=10                        default=10
 recall.strength_boost     current=0.25                      default=0.25
 recall.candidate_limit    current=100                       default=100
+save.min_content_chars    current=200                       default=200
 POCKETBRAIN_DB_URL        unset
 POCKETBRAIN_AUTH_TOKEN    unset
 ```
@@ -481,6 +485,7 @@ If verification fails, restore the previous file contents and report the error w
 
 ## Change log
 
+- 1.5 (2026-12-26): document `save.min_content_chars` and the default thin-content guard.
 - 1.4 (2026-12-25): point daily use at the six 1.1.0 MCP tools and the `apply` skill.
 - 1.3 (2026-12-25): document two-tier Turso secret lookup and keep MCP JSON plus `pocketbrain.config.json` secret-free.
 - 1.2 (2026-12-25): point first-time setup at the `pocketbrain install` one-command installer.

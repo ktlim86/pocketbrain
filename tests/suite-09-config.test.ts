@@ -34,6 +34,7 @@ describe("Suite 9 — External config & SQLite/Turso switching", () => {
         database: { url: `file:${join(tempDir, "custom.db")}` },
         weights: { w_apply: 1.0, w_digest: 8.0, w_visit: 0.5 },
         recall: { top_k: 2 },
+        save: { min_content_chars: 0 },
       }),
     );
     process.env.POCKETBRAIN_CONFIG_PATH = configPath;

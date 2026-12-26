@@ -10,6 +10,7 @@ import {
   MEMORY_KINDS,
   MEMORY_STATUSES,
 } from "./constants.js";
+import { ThinContentError } from "./save-guard.js";
 import type {
   ApplyInput,
   DigestInput,
@@ -64,10 +65,14 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
     "brain_save",
     {
       description:
-        "Save raw information. Optional citations[] and valid_to. confidence=verified requires an authoritative http(s) citation.",
+        "Save raw information. Fetch/read any user-provided link and extract detailed raw content (key facts, definitions, mechanisms, data, takeaways) into content, with the link in citations. Never save a short stub or bare URL. If content is too thin, prompt the user for more description so brain_digest can work better. Thin saves are blocked unless allow_short is true after the user explicitly confirms. Optional citations[] and valid_to. confidence=verified requires an authoritative http(s) citation.",
       inputSchema: {
         title: z.string().describe("Short human-readable title"),
-        content: z.string().describe("Full memory content"),
+        content: z
+          .string()
+          .describe(
+            "Full raw memory content. Fetch/read any shared link and extract the substantive text here. Bare URLs do not count toward the minimum length.",
+          ),
         summary: z.string().optional().describe("Optional short summary"),
         kind: z.enum(MEMORY_KINDS).describe("Memory kind"),
         domain: z.string().optional().describe("Knowledge domain"),
@@ -87,9 +92,24 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
         citations: z.array(citationSchema).optional(),
         valid_to: z.string().optional().describe("Optional ISO-8601 expiry timestamp"),
         id: z.string().optional(),
+        allow_short: z
+          .boolean()
+          .optional()
+          .describe(
+            "Set true only when the user explicitly confirms they want to save a short note as-is. Default false.",
+          ),
       },
     },
-    async (args) => jsonResult(await brain.save(args as SaveMemoryInput)),
+    async (args) => {
+      try {
+        return jsonResult(await brain.save(args as SaveMemoryInput));
+      } catch (error) {
+        if (error instanceof ThinContentError) {
+          return jsonResult(error.rejection);
+        }
+        throw error;
+      }
+    },
   );
 
   server.registerTool(

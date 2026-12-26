@@ -651,6 +651,12 @@ async function promptCustomConfig(
         DEFAULT_CONFIG.recall.candidate_limit,
       ),
     },
+    save: {
+      min_content_chars: await askNumber(
+        "save.min_content_chars",
+        DEFAULT_CONFIG.save.min_content_chars,
+      ),
+    },
   };
 }
 
@@ -1081,6 +1087,7 @@ function writeProjectConfig(
     },
     weights: args.customConfig?.weights ?? current.weights ?? { ...DEFAULT_CONFIG.weights },
     recall: args.customConfig?.recall ?? current.recall ?? { ...DEFAULT_CONFIG.recall },
+    save: args.customConfig?.save ?? current.save ?? { ...DEFAULT_CONFIG.save },
   };
   writeJsonFile(configPath, `${JSON.stringify(next, null, 2)}\n`);
   written.push(configPath);
@@ -1115,13 +1122,15 @@ async function runSmokeTest(
     },
     weights: { ...DEFAULT_CONFIG.weights },
     recall: { ...DEFAULT_CONFIG.recall },
+    save: { ...DEFAULT_CONFIG.save },
   };
 
   const brain = await PocketBrain.open(config);
   try {
     const saved = await brain.save({
       title: "PocketBrain install smoke test",
-      content: "pocketbrain-install-smoke-token confirms the backend can write.",
+      content:
+        "pocketbrain-install-smoke-token confirms the backend can write. This smoke test stores a longer raw note so the default save.min_content_chars guard accepts the capture. The note records that install wrote MCP config, copied skills, and verified recall of the smoke token after a successful save.",
       kind: "note",
       scope: "session:pocketbrain-install",
     });
