@@ -31,6 +31,9 @@ export const DEFAULT_CONFIG: PocketBrainConfig = {
     strength_boost: 0.25,
     candidate_limit: 100,
   },
+  save: {
+    min_content_chars: 200,
+  },
 };
 
 /**
@@ -91,6 +94,11 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
     DEFAULT_CONFIG.recall.candidate_limit,
     "recall.candidate_limit",
   );
+  const minContentChars = readNonNegativeInteger(
+    input.save?.min_content_chars,
+    DEFAULT_CONFIG.save.min_content_chars,
+    "save.min_content_chars",
+  );
 
   return {
     database: {
@@ -105,6 +113,9 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
       top_k: topK,
       strength_boost: strengthBoost,
       candidate_limit: candidateLimit,
+    },
+    save: {
+      min_content_chars: minContentChars,
     },
   };
 }
@@ -214,7 +225,13 @@ export function writePocketBrainEnvFile(
  */
 export function loadConfig(cwd: string = process.cwd()): PocketBrainConfig {
   const configPath = resolveConfigPath(cwd);
-  let parsed: PocketBrainConfig = { ...DEFAULT_CONFIG, database: { ...DEFAULT_CONFIG.database }, weights: { ...DEFAULT_CONFIG.weights }, recall: { ...DEFAULT_CONFIG.recall } };
+  let parsed: PocketBrainConfig = {
+    ...DEFAULT_CONFIG,
+    database: { ...DEFAULT_CONFIG.database },
+    weights: { ...DEFAULT_CONFIG.weights },
+    recall: { ...DEFAULT_CONFIG.recall },
+    save: { ...DEFAULT_CONFIG.save },
+  };
   if (existsSync(configPath)) {
     const text = readFileSync(configPath, "utf8");
     parsed = parseConfig(JSON.parse(text) as unknown);
@@ -337,6 +354,28 @@ function readPositiveInteger(
   }
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
     throw new Error(`Config field ${field} must be a positive integer.`);
+  }
+  return value;
+}
+
+/**
+ * Read a non-negative integer, falling back to a default when the value is omitted.
+ *
+ * @param value - Candidate config value.
+ * @param fallback - Default when value is undefined.
+ * @param field - Field name used in error messages.
+ * @returns An integer greater than or equal to 0.
+ */
+function readNonNegativeInteger(
+  value: unknown,
+  fallback: number,
+  field: string,
+): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new Error(`Config field ${field} must be an integer >= 0.`);
   }
   return value;
 }

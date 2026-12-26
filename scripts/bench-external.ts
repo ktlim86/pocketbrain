@@ -238,6 +238,7 @@ async function openTempBrain(): Promise<{
     database: { url: `file:${join(dir, "brain.db")}` },
     weights: { ...DEFAULT_CONFIG.weights },
     recall: { ...DEFAULT_CONFIG.recall },
+    save: { min_content_chars: 0 },
   });
   return {
     brain,

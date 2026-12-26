@@ -74,6 +74,7 @@ describe("Suite 10 — Dual MCP transport end-to-end smoke tests", () => {
       database: { url: dbUrl },
       weights: { w_apply: 4.0, w_digest: 3.0, w_visit: 1.0 },
       recall: { top_k: 10, strength_boost: 0.25, candidate_limit: 100 },
+      save: { min_content_chars: 200 },
     });
     httpHandle = await startHttpServer({ port: 0, brain });
 
@@ -139,7 +140,7 @@ async function runLifecycle(
       name: "brain_save",
       arguments: {
         title: `${label} lifecycle concept`,
-        content: `${label}token raw concept about portable memory`,
+        content: `${label}token raw concept about portable memory. This lifecycle capture stores the mechanism, the source facts, and the practical takeaway so PocketBrain can digest the raw note later. The extra sentences keep the non-URL content above the default save.min_content_chars threshold.`,
         kind: "concept",
         domain: "learning",
       },
@@ -151,7 +152,7 @@ async function runLifecycle(
       name: "brain_save",
       arguments: {
         title: `${label} lifecycle mechanism`,
-        content: `${label}token shared portable mechanism`,
+        content: `${label}token shared portable mechanism. Low-power portable hardware is the shared mechanism that lets a pocket device run useful work away from a desk. This raw note records the mechanism, why it matters, and how later digest can extract the takeaway.`,
         kind: "mechanism",
         domain: "hardware",
       },
@@ -163,7 +164,7 @@ async function runLifecycle(
       name: "brain_save",
       arguments: {
         title: `${label} sibling concept`,
-        content: `${label}sibling unrelated domain concept`,
+        content: `${label}sibling unrelated domain concept. Handheld play is a separate domain that can still reuse the same portable hardware mechanism. This raw note keeps enough surrounding detail for later digest, link, and cross-domain recall checks.`,
         kind: "concept",
         domain: "gaming",
       },

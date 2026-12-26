@@ -171,6 +171,7 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
       database: { url: string; authToken?: string };
       weights: { w_apply: number; w_digest: number; w_visit: number };
       recall: { top_k: number; strength_boost: number; candidate_limit: number };
+      save: { min_content_chars: number };
     };
     expect(config.database.url).toBe("file:./pocketbrain.db");
     expect(config.database.authToken).toBeUndefined();
@@ -180,5 +181,6 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
       strength_boost: 0.25,
       candidate_limit: 100,
     });
+    expect(config.save).toEqual({ min_content_chars: 200 });
   });
 });

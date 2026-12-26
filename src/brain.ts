@@ -25,6 +25,10 @@ import {
   loadCitationsForMemory,
 } from "./citations.js";
 import { loadConfig } from "./config.js";
+import {
+  assertSaveContentRichEnough,
+  resolveMinContentChars,
+} from "./save-guard.js";
 import { openDatabase, rowToEdge, rowToMemory } from "./db.js";
 import { toFtsMatchQuery } from "./fts.js";
 import {
@@ -120,6 +124,10 @@ export class PocketBrain {
     const id = input.id?.trim() || randomUUID();
     const title = requireNonEmptyString(input.title, "title");
     const content = requireNonEmptyString(input.content, "content");
+    assertSaveContentRichEnough(
+      { ...input, content },
+      resolveMinContentChars(this.config.save?.min_content_chars),
+    );
     const kind = requireKind(input.kind);
     const status = input.status ? requireStatus(input.status) : DEFAULT_STATUS;
     const confidence = input.confidence
@@ -966,6 +974,7 @@ export class PocketBrain {
       scope: spec.scope,
       confidence: canVerify ? "verified" : "unverified",
       citations,
+      allow_short: true,
     });
 
     const parentIds = spec.parent_ids.length > 0 ? spec.parent_ids : sourceIds;

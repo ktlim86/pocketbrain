@@ -5,7 +5,7 @@ description: Use PocketBrain as a practical second brain. Recall first, save raw
 
 # PocketBrain skill
 
-Version: 1.1.0 (2026-12-25)
+Version: 1.2.0 (2026-12-26)
 
 Use PocketBrain as the agent's durable second brain. Call the six Model Context Protocol (MCP) tools: `brain_save`, `brain_recall`, `brain_digest`, `brain_link`, `brain_apply`, and `brain_forget`. Do not invent a parallel memory store.
 
@@ -43,6 +43,10 @@ Expired memories (`valid_to` in the past) stay hidden unless `include_history: t
 ## Save selectively
 
 Save signal, not noise. Call `brain_save` for durable preferences, facts, architecture decisions, lessons, and reusable concepts. Attach `citations[]` whenever a source exists.
+
+When the user shares a link, fetch/read the link first and extract detailed raw content into `content`: key facts, definitions, mechanisms, data, and takeaways. Put the link in `citations`. Never save just the user's short message or a bare URL without reading the link.
+
+`brain_save` measures non-URL content length against `save.min_content_chars` (default `200`; `0` disables the guard). Bare `http(s)://` URLs do not count toward that length. If the save is blocked, or the link cannot be read, prompt the user for more description and explain that PocketBrain is more useful when storing richer raw content so `brain_digest` can work better. Pass `allow_short: true` only when the user explicitly asks to store a short note as-is.
 
 Only citations with a valid `http://` or `https://` `source_url` are **authoritative**. `conversation`, `image_paste`, and `user_stated` sources without an http(s) URL are never authoritative.
 
@@ -106,7 +110,7 @@ There is no automatic background pruning.
 
 These are the actual MCP inputs from `src/mcp-server.ts`.
 
-`brain_save`: `title`, `content`, `kind` required. Optional: `summary`, `domain`, `scope`, `status`, `confidence`, `pinned`, `supersedes_id`, `metadata_json`, `edges`, `citations`, `valid_to`, `id`.
+`brain_save`: `title`, `content`, `kind` required. Optional: `summary`, `domain`, `scope`, `status`, `confidence`, `pinned`, `supersedes_id`, `metadata_json`, `edges`, `citations`, `valid_to`, `id`, `allow_short`.
 
 `brain_recall`: `session_id` required. Optional: `query`, `scope`, `kind`, `domain`, `top_k`, `include_history`, `include_refuted`, `verified_only`, `cross_domain`.
 
@@ -132,6 +136,7 @@ Treat new information as `unverified` until checked. Popularity (`visit_count`) 
 
 ## Change log
 
+- 1.2.0 (2026-12-26): require fetched raw content on save, block thin stubs by default, and document `allow_short`.
 - 1.1.0 (2026-12-25): five-verb model, six MCP tools, authoritative citations, transparency receipts, and user-chosen forget (specific vs all).
 - 1.1 (2026-12-25): rewrite as a practical agent playbook for recall-first, selective save, and digest/link workflows.
 - 1.0 (2026-12-25): plugin copy of the core PocketBrain usage skill, with frontmatter for agent skill discovery.
