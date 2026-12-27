@@ -1,7 +1,7 @@
 import { createClient, type Client, type InValue, type Row } from "@libsql/client";
 import { buildLibsqlClientConfig } from "./config.js";
 import { FTS_TOKENIZE } from "./constants.js";
-import { SCHEMA_STATEMENTS } from "./schema.js";
+import { SCHEMA_STATEMENTS, SCHEMA_VERSION_HISTORY } from "./schema.js";
 import type { EdgeRecord, MemoryRecord, PocketBrainConfig } from "./types.js";
 
 /**
@@ -26,7 +26,24 @@ export async function initializeSchema(client: Client): Promise<void> {
   for (const statement of SCHEMA_STATEMENTS) {
     await client.execute(statement);
   }
+  await seedSchemaVersions(client);
   await ensurePorterFtsTokenizer(client);
+}
+
+/**
+ * Insert release history rows without duplicating versions already recorded.
+ *
+ * @param client - Open libsql client.
+ */
+async function seedSchemaVersions(client: Client): Promise<void> {
+  const appliedAt = new Date().toISOString();
+  for (const record of SCHEMA_VERSION_HISTORY) {
+    await client.execute({
+      sql: `INSERT OR IGNORE INTO schema_versions (version, applied_at, summary, changes)
+            VALUES (?, ?, ?, ?)`,
+      args: [record.version, appliedAt, record.summary, record.changes],
+    });
+  }
 }
 
 /**

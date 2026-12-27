@@ -5,7 +5,7 @@ description: Manually apply PocketBrain concepts to the user's current problem. 
 
 # PocketBrain apply skill
 
-Version: 1.0 (2026-12-25)
+Version: 1.1 (2026-12-27)
 
 Use this skill only when the user asks to apply PocketBrain knowledge to a current problem. Do not run it on a schedule. Digest may be scheduled; Apply is manual.
 
@@ -16,7 +16,7 @@ Use this skill only when the user asks to apply PocketBrain knowledge to a curre
 3. Prefer processed memories (`summary` present, `digested_count` > 0) and linked concepts. Read every recalled memory's `citations[]` and `authoritative_citation_count`.
 4. Surface the citations to the user. If any recalled concept is `unverified`, `refuted`, or has zero authoritative http(s) citations, warn clearly before using it as fact.
 5. Apply the concepts to solve the problem. Keep hypotheses labeled as candidate ideas.
-6. Call `brain_apply` with `session_id`, the memory ids that were used, optional `applied_to_id` and `problem`, and optional `synthesize` for a new idea. Synthesized ideas default to `status: "candidate"` and `confidence: "unverified"`.
+6. Call `brain_apply` with `session_id`, the memory ids that were used, optional `applied_to_id` and `problem`, and optional `synthesize` for a new idea. Synthesized ideas default to `status: "candidate"` and `confidence: "unverified"`. Optional `synthesize.tags` labels the new idea.
 7. Show the user the affected memories (`id`, `title`, `content`, `confidence`, citations, `authoritative_citation_count`) and every `warnings` entry returned by `brain_apply`.
 
 ## Do not
@@ -27,4 +27,5 @@ Use this skill only when the user asks to apply PocketBrain knowledge to a curre
 
 ## Change log
 
+- 1.1 (2026-12-27): document optional `synthesize.tags` on `brain_apply`.
 - 1.0 (2026-12-25): first apply skill for manual problem-solving with citation warnings and `brain_apply`.

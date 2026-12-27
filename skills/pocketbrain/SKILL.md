@@ -5,13 +5,13 @@ description: Use PocketBrain as a practical second brain. Recall first, save raw
 
 # PocketBrain skill
 
-Version: 1.2.0 (2026-12-26)
+Version: 1.3.0 (2026-12-27)
 
 Use PocketBrain as the agent's durable second brain. Call the six Model Context Protocol (MCP) tools: `brain_save`, `brain_recall`, `brain_digest`, `brain_link`, `brain_apply`, and `brain_forget`. Do not invent a parallel memory store.
 
 If PocketBrain is not configured yet, or if ranking and database settings need to change later, run the `config` skill or `pocketbrain install`. For a focused apply-to-this-problem flow, use the `apply` skill.
 
-PocketBrain has no `tags` parameter. Put a short topic in `domain`, and put extra structured labels in `metadata_json` when needed.
+Keep `domain` as the single primary home discipline. Put extra labels in optional `tags: string[]`. Tags are normalized on write (trim, lowercase, whitespace to hyphens, drop empties, deduplicate) and limited by `save.max_tags` (default `5`).
 
 ## Five-verb model
 
@@ -31,7 +31,7 @@ Before answering a preference-sensitive question, continuing a project, or makin
 
 1. Choose the narrowest honest `scope`: `user:<id>`, `project:<id>`, `agent:<id>`, or `session:<id>`. Use `global` only when the memory is truly shared.
 2. Pass a stable `session_id` so visit counts follow the anti-cramming cap.
-3. Filter with `kind` or `domain` when the question is scoped.
+3. Filter with `kind`, `domain`, or `tags` when the question is scoped. `tags` uses AND matching: a memory must have every requested normalized tag.
 4. Set `cross_domain: true` when an analogy from another field may help.
 5. Set `include_history: true` only when the user asks what used to be true, including expired `valid_to` rows.
 6. Set `include_refuted: true` only for audit.
@@ -67,6 +67,7 @@ Use `brain_digest` after raw material has been saved and you can write a takeawa
 - Write a processed `summary` or `takeaways`.
 - Optionally update `content`.
 - Attach additional `citations[]`. Existing citations stay linked.
+- Optionally pass `tags` to replace the memory's tag set. Omit `tags` to leave existing tags unchanged.
 - Set `confidence` to `verified` only when an authoritative citation is already linked or supplied in the same call.
 
 After every Digest, display the full transparency receipt to the user: every processed memory's `id`, `title`, and `content`, plus `summary`, `confidence`, and `authoritative_citation_count`.
@@ -99,7 +100,7 @@ Do not call `brain_forget` until the user answers.
 - Specific records: pass `memory_id` or `memory_ids[]`.
 - All records: pass `all: true` **and** `confirm_all: true`. Optionally pass `scope` to narrow the wipe. Never pass `all: true` without `confirm_all: true`.
 - Default `hard: false` is a soft forget: `status = archived` and `valid_to = now`.
-- `hard: true` permanently deletes the memory, its edges, its citation links, and FTS rows.
+- `hard: true` permanently deletes the memory, its edges, its citation links, its tag links, and FTS rows.
 - Pinned memories are protected unless `force: true`. For `all: true` without `force`, pinned rows are skipped and reported in `skipped_pinned`.
 
 After `brain_forget` executes, always output the list of every dropped record: `id`, `title`, `content`, plus soft/hard `mode` and `reason`.
@@ -110,11 +111,11 @@ There is no automatic background pruning.
 
 These are the actual MCP inputs from `src/mcp-server.ts`.
 
-`brain_save`: `title`, `content`, `kind` required. Optional: `summary`, `domain`, `scope`, `status`, `confidence`, `pinned`, `supersedes_id`, `metadata_json`, `edges`, `citations`, `valid_to`, `id`, `allow_short`.
+`brain_save`: `title`, `content`, `kind` required. Optional: `summary`, `domain`, `scope`, `status`, `confidence`, `pinned`, `supersedes_id`, `metadata_json`, `edges`, `citations`, `tags`, `valid_to`, `id`, `allow_short`.
 
-`brain_recall`: `session_id` required. Optional: `query`, `scope`, `kind`, `domain`, `top_k`, `include_history`, `include_refuted`, `verified_only`, `cross_domain`.
+`brain_recall`: `session_id` required. Optional: `query`, `scope`, `kind`, `domain`, `tags`, `top_k`, `include_history`, `include_refuted`, `verified_only`, `cross_domain`. When `tags` is set, keep memories that have every requested tag after normalization (AND).
 
-`brain_digest`: `session_id` required. Optional: `memory_id`, `memory_ids`, `summary`, `takeaways`, `content`, `citations`, `confidence`.
+`brain_digest`: `session_id` required. Optional: `memory_id`, `memory_ids`, `summary`, `takeaways`, `content`, `citations`, `tags`, `confidence`.
 
 `brain_link`: Optional: `memory_id`, `memory_ids`, `edges`, `synthesize`.
 
@@ -136,6 +137,7 @@ Treat new information as `unverified` until checked. Popularity (`visit_count`) 
 
 ## Change log
 
+- 1.3.0 (2026-12-27): optional multi-tag save/digest/synthesize, AND tag recall, and `save.max_tags`.
 - 1.2.0 (2026-12-26): require fetched raw content on save, block thin stubs by default, and document `allow_short`.
 - 1.1.0 (2026-12-25): five-verb model, six MCP tools, authoritative citations, transparency receipts, and user-chosen forget (specific vs all).
 - 1.1 (2026-12-25): rewrite as a practical agent playbook for recall-first, selective save, and digest/link workflows.

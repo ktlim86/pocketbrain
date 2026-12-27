@@ -59,6 +59,7 @@ describe("Suite 17 — Expiry and manual forget", () => {
         content: "softforgettoken keep the text in the receipt",
         mode: "soft",
         reason: "no longer needed",
+        tags: [],
       },
     ]);
     const archived = await fixture.brain.getMemory(saved.memory.id);

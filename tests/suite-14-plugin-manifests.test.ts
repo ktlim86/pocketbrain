@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
-const EXPECTED_VERSION = "1.1.0";
+const EXPECTED_VERSION = "1.2.0";
 const SKILL_DIRS = [
   "skills/pocketbrain/SKILL.md",
   "skills/apply/SKILL.md",
@@ -171,7 +171,7 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
       database: { url: string; authToken?: string };
       weights: { w_apply: number; w_digest: number; w_visit: number };
       recall: { top_k: number; strength_boost: number; candidate_limit: number };
-      save: { min_content_chars: number };
+      save: { min_content_chars: number; max_tags: number };
     };
     expect(config.database.url).toBe("file:./pocketbrain.db");
     expect(config.database.authToken).toBeUndefined();
@@ -181,6 +181,6 @@ describe("Suite 14 — Plugin manifests, versions, and skill paths", () => {
       strength_boost: 0.25,
       candidate_limit: 100,
     });
-    expect(config.save).toEqual({ min_content_chars: 200 });
+    expect(config.save).toEqual({ min_content_chars: 200, max_tags: 5 });
   });
 });

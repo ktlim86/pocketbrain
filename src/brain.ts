@@ -26,6 +26,16 @@ import {
 } from "./citations.js";
 import { loadConfig } from "./config.js";
 import {
+  attachTags,
+  deleteTagsForMemory,
+  loadTagsForMemories,
+  loadTagsForMemory,
+  memoryHasAllTags,
+  normalizeTags,
+  normalizeTagsWithinLimit,
+  replaceTags,
+} from "./tags.js";
+import {
   assertSaveContentRichEnough,
   resolveMinContentChars,
 } from "./save-guard.js";
@@ -67,6 +77,7 @@ import type {
   SaveMemoryInput,
   SaveResult,
   SynthesizeIdeaInput,
+  TaggedMemory,
 } from "./types.js";
 import {
   normalizePinned,
@@ -180,6 +191,12 @@ export class PocketBrain {
     });
 
     const citations = await attachCitations(this.client, id, input.citations, now);
+    const tags = await attachTags(
+      this.client,
+      id,
+      normalizeTagsWithinLimit(input.tags, this.config.save.max_tags),
+      now,
+    );
 
     const createdEdges: EdgeRecord[] = [];
     if (supersedesId && superseded) {
@@ -212,8 +229,8 @@ export class PocketBrain {
       }
     }
 
-    const memory = await this.requireMemory(id);
-    return { memory, citations, superseded, edges: createdEdges };
+    const memory = await this.withTags(await this.requireMemory(id));
+    return { memory, citations, tags, superseded, edges: createdEdges };
   }
 
   /**
@@ -226,6 +243,7 @@ export class PocketBrain {
   async recall(input: RecallInput): Promise<RecallResult> {
     const sessionId = requireNonEmptyString(input.session_id, "session_id");
     const query = input.query?.trim() ?? "";
+    const requiredTags = normalizeTags(input.tags);
     const topK = input.top_k ?? this.config.recall.top_k;
     if (!Number.isInteger(topK) || topK <= 0) {
       throw new Error("top_k must be a positive integer.");
@@ -233,7 +251,7 @@ export class PocketBrain {
 
     const now = nowIso();
     const medianStrength = await this.liveMedianStrength();
-    const candidates = await this.searchCandidates(query, input, topK);
+    const candidates = await this.searchCandidates(query, input, topK, requiredTags);
     const visible = candidates.filter((memory) =>
       this.isVisible(
         memory,
@@ -277,7 +295,8 @@ export class PocketBrain {
               input.include_refuted === true,
               input.verified_only === true,
               now,
-            )
+            ) &&
+            (await this.memoryMatchesTags(extra.memory.id, requiredTags))
           ) {
             const strength = computeStrength(extra.memory, this.config.weights);
             selected.push({
@@ -320,10 +339,9 @@ export class PocketBrain {
       );
     }
 
-    const citationsById = await loadCitationsForMemories(
-      this.client,
-      selected.map((item) => item.memory.id),
-    );
+    const selectedIds = selected.map((item) => item.memory.id);
+    const citationsById = await loadCitationsForMemories(this.client, selectedIds);
+    const tagsById = await loadTagsForMemories(this.client, selectedIds);
 
     for (const item of selected) {
       const bumped = bumpedById.get(item.memory.id);
@@ -342,6 +360,7 @@ export class PocketBrain {
       const citations = citationsById.get(bumped.memory.id) ?? [];
       memories.push({
         ...bumped.memory,
+        tags: tagsById.get(bumped.memory.id) ?? [],
         strength: bumped.strength,
         relative_strength: computeRelativeStrength(bumped.strength, medianStrength),
         fts_rank: item.fts_rank,
@@ -382,6 +401,14 @@ export class PocketBrain {
     for (const id of ids) {
       await this.requireMemory(id);
       await attachCitations(this.client, id, input.citations, now);
+      if (input.tags !== undefined) {
+        await replaceTags(
+          this.client,
+          id,
+          normalizeTagsWithinLimit(input.tags, this.config.save.max_tags),
+          now,
+        );
+      }
       if (confidence === "verified") {
         await assertVerifiedAllowed(this.client, id, input.citations);
       }
@@ -395,10 +422,10 @@ export class PocketBrain {
       await this.bumpCounter(id, "digest", sessionId, now);
     }
 
-    const memories: MemoryRecord[] = [];
+    const memories: TaggedMemory[] = [];
     const receipt: DigestResult["receipt"] = [];
     for (const id of ids) {
-      const memory = await this.requireMemory(id);
+      const memory = await this.withTags(await this.requireMemory(id));
       memories.push(memory);
       receipt.push({
         id: memory.id,
@@ -407,6 +434,7 @@ export class PocketBrain {
         summary: memory.summary,
         confidence: memory.confidence,
         authoritative_citation_count: await countAuthoritativeCitations(this.client, id),
+        tags: memory.tags,
       });
     }
 
@@ -442,15 +470,15 @@ export class PocketBrain {
       }
     }
 
-    let synthesized: MemoryRecord | null = null;
+    let synthesized: TaggedMemory | null = null;
     if (input.synthesize) {
       synthesized = await this.synthesizeIdea(input.synthesize, ids, createdEdges);
     }
 
-    const receiptMemories: MemoryRecord[] = [];
+    const receiptMemories: TaggedMemory[] = [];
     const seen = new Set<string>();
     for (const id of ids) {
-      const memory = await this.requireMemory(id);
+      const memory = await this.withTags(await this.requireMemory(id));
       receiptMemories.push(memory);
       seen.add(id);
     }
@@ -459,7 +487,7 @@ export class PocketBrain {
         if (seen.has(relatedId)) {
           continue;
         }
-        receiptMemories.push(await this.requireMemory(relatedId));
+        receiptMemories.push(await this.withTags(await this.requireMemory(relatedId)));
         seen.add(relatedId);
       }
     }
@@ -478,6 +506,7 @@ export class PocketBrain {
           content: memory.content,
           status: memory.status,
           confidence: memory.confidence,
+          tags: memory.tags,
         })),
         edges: createdEdges.map((edge) => ({
           id: edge.id,
@@ -527,12 +556,13 @@ export class PocketBrain {
       );
     }
 
-    let synthesized: MemoryRecord | null = null;
+    let synthesized: TaggedMemory | null = null;
     if (input.synthesize) {
       synthesized = await this.synthesizeIdea(input.synthesize, ids, createdEdges);
     }
 
     const citationsById = await loadCitationsForMemories(this.client, ids);
+    const tagsById = await loadTagsForMemories(this.client, ids);
     const memories: AppliedMemory[] = [];
     const warnings: string[] = [];
     for (const id of ids) {
@@ -541,6 +571,7 @@ export class PocketBrain {
       const authoritative = citations.filter((citation) => citation.authoritative).length;
       memories.push({
         ...memory,
+        tags: tagsById.get(id) ?? [],
         citations,
         authoritative_citation_count: authoritative,
       });
@@ -597,6 +628,7 @@ export class PocketBrain {
         content: memory.content,
         mode,
         reason,
+        tags: await loadTagsForMemory(this.client, memory.id),
       });
       if (hard) {
         await this.hardDeleteMemory(memory.id);
@@ -676,6 +708,7 @@ export class PocketBrain {
     query: string,
     input: RecallInput,
     topK: number,
+    requiredTags: string[],
   ): Promise<Array<MemoryRecord & { fts_rank?: number | null }>> {
     const filters: string[] = [];
     const args: InValue[] = [];
@@ -690,6 +723,16 @@ export class PocketBrain {
     if (input.domain) {
       filters.push("m.domain = ?");
       args.push(input.domain);
+    }
+    if (requiredTags.length > 0) {
+      const placeholders = requiredTags.map(() => "?").join(", ");
+      filters.push(`(
+        SELECT COUNT(DISTINCT t.name)
+        FROM memory_tags mt
+        JOIN tags t ON t.id = mt.tag_id
+        WHERE mt.memory_id = m.id AND t.name IN (${placeholders})
+      ) = ?`);
+      args.push(...requiredTags, requiredTags.length);
     }
     const where = filters.length > 0 ? `AND ${filters.join(" AND ")}` : "";
     const match = toFtsMatchQuery(query);
@@ -960,7 +1003,7 @@ export class PocketBrain {
     spec: SynthesizeIdeaInput,
     sourceIds: string[],
     createdEdges: EdgeRecord[],
-  ): Promise<MemoryRecord> {
+  ): Promise<TaggedMemory> {
     const approved = spec.approved === true;
     const citations = spec.citations;
     const canVerify = approved && incomingHasAuthoritativeCitation(citations);
@@ -974,6 +1017,7 @@ export class PocketBrain {
       scope: spec.scope,
       confidence: canVerify ? "verified" : "unverified",
       citations,
+      tags: spec.tags,
       allow_short: true,
     });
 
@@ -992,6 +1036,36 @@ export class PocketBrain {
       );
     }
     return saved.memory;
+  }
+
+  /**
+   * Attach normalized tags to a memory row.
+   *
+   * @param memory - Memory record loaded from SQLite.
+   * @returns Memory plus its current tags.
+   */
+  private async withTags(memory: MemoryRecord): Promise<TaggedMemory> {
+    return {
+      ...memory,
+      tags: await loadTagsForMemory(this.client, memory.id),
+    };
+  }
+
+  /**
+   * Return true when a memory has every requested normalized tag.
+   *
+   * @param memoryId - Memory id.
+   * @param requiredTags - Normalized tags that must all be present.
+   * @returns Whether the memory matches the AND tag filter.
+   */
+  private async memoryMatchesTags(
+    memoryId: string,
+    requiredTags: string[],
+  ): Promise<boolean> {
+    if (requiredTags.length === 0) {
+      return true;
+    }
+    return memoryHasAllTags(await loadTagsForMemory(this.client, memoryId), requiredTags);
   }
 
   /**
@@ -1050,6 +1124,7 @@ export class PocketBrain {
    */
   private async hardDeleteMemory(id: string): Promise<void> {
     await deleteCitationsForMemory(this.client, id);
+    await deleteTagsForMemory(this.client, id);
     await this.client.execute({
       sql: "DELETE FROM edges WHERE source_id = ? OR target_id = ?",
       args: [id, id],

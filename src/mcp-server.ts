@@ -46,6 +46,7 @@ const synthesizeSchema = z.object({
   scope: z.string().optional(),
   parent_ids: z.array(z.string()),
   citations: z.array(citationSchema).optional(),
+  tags: z.array(z.string()).optional(),
   approved: z.boolean().optional(),
 });
 
@@ -65,7 +66,7 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
     "brain_save",
     {
       description:
-        "Save raw information. Fetch/read any user-provided link and extract detailed raw content (key facts, definitions, mechanisms, data, takeaways) into content, with the link in citations. Never save a short stub or bare URL. If content is too thin, prompt the user for more description so brain_digest can work better. Thin saves are blocked unless allow_short is true after the user explicitly confirms. Optional citations[] and valid_to. confidence=verified requires an authoritative http(s) citation.",
+        "Save raw information. Fetch/read any user-provided link and extract detailed raw content (key facts, definitions, mechanisms, data, takeaways) into content, with the link in citations. Never save a short stub or bare URL. If content is too thin, prompt the user for more description so brain_digest can work better. Thin saves are blocked unless allow_short is true after the user explicitly confirms. Optional citations[], tags[], and valid_to. Tags are normalized (trim, lowercase, whitespace to hyphens, deduplicated) and limited by save.max_tags (default 5). domain stays the single primary home discipline. confidence=verified requires an authoritative http(s) citation.",
       inputSchema: {
         title: z.string().describe("Short human-readable title"),
         content: z
@@ -90,6 +91,12 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
         metadata_json: z.string().optional(),
         edges: z.array(edgeSchema).optional(),
         citations: z.array(citationSchema).optional(),
+        tags: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Optional labels. Normalized on write: trim, lowercase, collapse whitespace to hyphens, drop empties, deduplicate. Unique count must not exceed save.max_tags.",
+          ),
         valid_to: z.string().optional().describe("Optional ISO-8601 expiry timestamp"),
         id: z.string().optional(),
         allow_short: z
@@ -116,7 +123,7 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
     "brain_recall",
     {
       description:
-        "Recall memories with full-text search, live strength ranking, citations, expiry hiding, and optional verified_only / cross-domain filters.",
+        "Recall memories with full-text search, live strength ranking, citations, tags, expiry hiding, and optional verified_only / cross-domain / tags filters. When tags is set, a memory matches only if it has every requested tag after the same normalization used on write (AND semantics).",
       inputSchema: {
         query: z.string().optional().describe("Full-text query"),
         session_id: z
@@ -133,6 +140,12 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
           .boolean()
           .optional()
           .describe("When true, traverse 1-2 hops across mechanism and analogy edges"),
+        tags: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Optional AND filter: keep memories that have every requested tag after normalization (trim, lowercase, whitespace to hyphens, drop empties, deduplicate).",
+          ),
       },
     },
     async (args) => jsonResult(await brain.recall(args as RecallInput)),
@@ -142,7 +155,7 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
     "brain_digest",
     {
       description:
-        "Digest raw saved memories into takeaways. Attach citations, optionally update content/confidence, and return a full transparency receipt.",
+        "Digest raw saved memories into takeaways. Attach citations, optionally replace tags, optionally update content/confidence, and return a full transparency receipt. When tags is provided, it replaces the memory's tag set after normalization.",
       inputSchema: {
         session_id: z.string(),
         memory_id: z.string().optional(),
@@ -151,6 +164,12 @@ export function createPocketBrainMcpServer(brain: PocketBrain): McpServer {
         takeaways: z.string().optional(),
         content: z.string().optional(),
         citations: z.array(citationSchema).optional(),
+        tags: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Optional replacement tag list. Normalized like brain_save. Omit to leave existing tags unchanged.",
+          ),
         confidence: z.enum(MEMORY_CONFIDENCES).optional(),
       },
     },

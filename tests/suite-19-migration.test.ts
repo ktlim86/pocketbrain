@@ -90,6 +90,9 @@ describe("Suite 19 — v1.0.0 database migration", () => {
     const names = tables.rows.map((row) => String(row.name));
     expect(names).toContain("citations");
     expect(names).toContain("memory_citations");
+    expect(names).toContain("tags");
+    expect(names).toContain("memory_tags");
+    expect(names).toContain("schema_versions");
 
     const legacy = await brain.getMemory("v1-memory");
     expect(legacy?.title).toBe("Legacy memory");

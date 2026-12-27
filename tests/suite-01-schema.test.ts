@@ -10,7 +10,7 @@ describe("Suite 1 — Schema & FTS5 sync", () => {
     fixture = undefined;
   });
 
-  it("initializes the 1.1.0 schema idempotently", async () => {
+  it("initializes the 1.2.0 schema idempotently", async () => {
     fixture = await createBrainFixture();
     await initializeSchema(fixture.brain.client);
     await initializeSchema(fixture.brain.client);
@@ -23,6 +23,9 @@ describe("Suite 1 — Schema & FTS5 sync", () => {
     expect(names).toContain("edges");
     expect(names).toContain("citations");
     expect(names).toContain("memory_citations");
+    expect(names).toContain("tags");
+    expect(names).toContain("memory_tags");
+    expect(names).toContain("schema_versions");
     expect(names.some((name) => name.startsWith("memories_fts"))).toBe(true);
   });
 

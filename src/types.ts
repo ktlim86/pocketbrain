@@ -48,9 +48,10 @@ export interface RecallConfig {
   candidate_limit: number;
 }
 
-/** Save-time content guards loaded from config. */
+/** Save-time content and tag guards loaded from config. */
 export interface SaveConfig {
   min_content_chars: number;
+  max_tags: number;
 }
 
 /** Fully resolved PocketBrain configuration. */
@@ -162,6 +163,7 @@ export interface SaveMemoryInput {
   metadata_json?: string | Record<string, unknown>;
   edges?: EdgeInput[];
   citations?: CitationInput[];
+  tags?: string[];
   valid_to?: string;
   allow_short?: boolean;
 }
@@ -178,6 +180,7 @@ export interface RecallInput {
   include_refuted?: boolean;
   cross_domain?: boolean;
   verified_only?: boolean;
+  tags?: string[];
 }
 
 /** Explanation of a cross-domain hop attached to a recalled memory. */
@@ -192,8 +195,13 @@ export interface BridgeExplanation {
   explanation: string;
 }
 
-/** Recalled memory plus live ranking diagnostics and citations. */
-export interface RecalledMemory extends MemoryRecord {
+/** Memory row plus the normalized tags linked to it. */
+export interface TaggedMemory extends MemoryRecord {
+  tags: string[];
+}
+
+/** Recalled memory plus live ranking diagnostics, citations, and tags. */
+export interface RecalledMemory extends TaggedMemory {
   strength: number;
   relative_strength: number;
   fts_rank: number | null;
@@ -219,6 +227,7 @@ export interface SynthesizeIdeaInput {
   scope?: string;
   parent_ids: string[];
   citations?: CitationInput[];
+  tags?: string[];
   approved?: boolean;
 }
 
@@ -231,6 +240,7 @@ export interface DigestInput {
   takeaways?: string;
   content?: string;
   citations?: CitationInput[];
+  tags?: string[];
   confidence?: MemoryConfidence;
 }
 
@@ -242,11 +252,12 @@ export interface DigestReceiptItem {
   summary: string | null;
   confidence: MemoryConfidence;
   authoritative_citation_count: number;
+  tags: string[];
 }
 
 /** Result of `brain_digest`. */
 export interface DigestResult {
-  memories: MemoryRecord[];
+  memories: TaggedMemory[];
   receipt: DigestReceiptItem[];
 }
 
@@ -266,6 +277,7 @@ export interface LinkReceipt {
     content: string;
     status: MemoryStatus;
     confidence: MemoryConfidence;
+    tags: string[];
   }>;
   edges: Array<{
     id: string;
@@ -279,9 +291,9 @@ export interface LinkReceipt {
 
 /** Result of `brain_link`. */
 export interface LinkResult {
-  memories: MemoryRecord[];
+  memories: TaggedMemory[];
   edges: EdgeRecord[];
-  synthesized: MemoryRecord | null;
+  synthesized: TaggedMemory | null;
   receipt: LinkReceipt;
 }
 
@@ -295,8 +307,8 @@ export interface ApplyInput {
   synthesize?: SynthesizeIdeaInput;
 }
 
-/** Applied memory plus citation diagnostics. */
-export interface AppliedMemory extends MemoryRecord {
+/** Applied memory plus citation diagnostics and tags. */
+export interface AppliedMemory extends TaggedMemory {
   citations: LinkedCitation[];
   authoritative_citation_count: number;
 }
@@ -305,7 +317,7 @@ export interface AppliedMemory extends MemoryRecord {
 export interface ApplyResult {
   memories: AppliedMemory[];
   edges: EdgeRecord[];
-  synthesized: MemoryRecord | null;
+  synthesized: TaggedMemory | null;
   warnings: string[];
 }
 
@@ -328,6 +340,7 @@ export interface ForgetReceiptItem {
   content: string;
   mode: ForgetMode;
   reason: string | null;
+  tags: string[];
 }
 
 /** Result of `brain_forget`. */
@@ -338,8 +351,9 @@ export interface ForgetResult {
 
 /** Result of `brain_save`. */
 export interface SaveResult {
-  memory: MemoryRecord;
+  memory: TaggedMemory;
   citations: LinkedCitation[];
+  tags: string[];
   superseded: MemoryRecord | null;
   edges: EdgeRecord[];
 }
