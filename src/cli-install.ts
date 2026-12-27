@@ -656,6 +656,7 @@ async function promptCustomConfig(
         "save.min_content_chars",
         DEFAULT_CONFIG.save.min_content_chars,
       ),
+      max_tags: await askNumber("save.max_tags", DEFAULT_CONFIG.save.max_tags),
     },
   };
 }

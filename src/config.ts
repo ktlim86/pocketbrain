@@ -33,6 +33,7 @@ export const DEFAULT_CONFIG: PocketBrainConfig = {
   },
   save: {
     min_content_chars: 200,
+    max_tags: 5,
   },
 };
 
@@ -99,6 +100,11 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
     DEFAULT_CONFIG.save.min_content_chars,
     "save.min_content_chars",
   );
+  const maxTags = readPositiveInteger(
+    input.save?.max_tags,
+    DEFAULT_CONFIG.save.max_tags,
+    "save.max_tags",
+  );
 
   return {
     database: {
@@ -116,6 +122,7 @@ export function parseConfig(raw: unknown): PocketBrainConfig {
     },
     save: {
       min_content_chars: minContentChars,
+      max_tags: maxTags,
     },
   };
 }

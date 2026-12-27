@@ -74,7 +74,7 @@ describe("Suite 10 — Dual MCP transport end-to-end smoke tests", () => {
       database: { url: dbUrl },
       weights: { w_apply: 4.0, w_digest: 3.0, w_visit: 1.0 },
       recall: { top_k: 10, strength_boost: 0.25, candidate_limit: 100 },
-      save: { min_content_chars: 200 },
+      save: { min_content_chars: 200, max_tags: 5 },
     });
     httpHandle = await startHttpServer({ port: 0, brain });
 

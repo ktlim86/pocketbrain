@@ -1,9 +1,42 @@
 /**
- * SQLite schema for PocketBrain 1.1.0.
+ * SQLite schema for PocketBrain 1.2.0.
  * Core v1 tables stay intact: memories, memories_fts, edges.
  * 1.1.0 adds citations and memory_citations without rewriting existing rows.
+ * 1.2.0 adds tags, memory_tags, and schema_versions without rewriting existing rows.
  * FTS5 stays in sync through AFTER INSERT / UPDATE / DELETE triggers.
  */
+
+/** One seeded row in the schema_versions history table. */
+export interface SchemaVersionRecord {
+  version: string;
+  summary: string;
+  changes: string;
+}
+
+/**
+ * Release history stored in SQLite/Turso so operators can inspect the database
+ * without relying on GitHub. Seeded with INSERT OR IGNORE on every open.
+ */
+export const SCHEMA_VERSION_HISTORY: readonly SchemaVersionRecord[] = [
+  {
+    version: "1.0.0",
+    summary: "Core memories, FTS, edges, live strength, and anti-cramming",
+    changes:
+      "Created memories, memories_fts, and edges. Live strength ranking and per-session anti-cramming counters.",
+  },
+  {
+    version: "1.1.0",
+    summary: "Citations, verified-requires-citation gate, save guard, and receipts",
+    changes:
+      "Added citations and memory_citations. Verified confidence requires an authoritative citation. save.min_content_chars save guard and allow_short. Transparency receipts.",
+  },
+  {
+    version: "1.2.0",
+    summary: "Multi-tag support and in-database schema version history",
+    changes:
+      "Added tags and memory_tags. save.max_tags config default 5. schema_versions table records release history inside SQLite/Turso.",
+  },
+];
 
 /** Idempotent DDL statements applied on every open. */
 export const SCHEMA_STATEMENTS: readonly string[] = [
@@ -107,4 +140,26 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_memory_citations_memory ON memory_citations(memory_id)`,
   `CREATE INDEX IF NOT EXISTS idx_memory_citations_citation ON memory_citations(citation_id)`,
+  `CREATE TABLE IF NOT EXISTS tags (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS memory_tags (
+    id TEXT PRIMARY KEY,
+    memory_id TEXT NOT NULL,
+    tag_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (memory_id, tag_id),
+    FOREIGN KEY (memory_id) REFERENCES memories(id),
+    FOREIGN KEY (tag_id) REFERENCES tags(id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_memory_tags_memory ON memory_tags(memory_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_memory_tags_tag ON memory_tags(tag_id)`,
+  `CREATE TABLE IF NOT EXISTS schema_versions (
+    version TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    changes TEXT NOT NULL
+  )`,
 ];

@@ -42,7 +42,7 @@ Core learning loop:
      file:./pocketbrain.db   libsql://<db>.turso.io
               \              /
                v            v
-        memories | memories_fts (FTS5 + Porter) | edges | citations | memory_citations
+        memories | memories_fts | edges | citations | memory_citations | tags | memory_tags | schema_versions
 ```
 
 ```mermaid
@@ -54,7 +54,7 @@ flowchart TB
   Client["@libsql/client"]
   SQLite["Local SQLite file:./pocketbrain.db"]
   Turso["Turso libsql://..."]
-  Tables["memories + memories_fts + edges + citations + memory_citations"]
+  Tables["memories + memories_fts + edges + citations + memory_citations + tags + memory_tags + schema_versions"]
 
   Agent --> Stdio
   Agent --> Http
@@ -69,15 +69,18 @@ flowchart TB
 
 ### Storage layer
 
-PocketBrain keeps five tables. v1.0.0 databases stay compatible: existing `memories`, `memories_fts`, and `edges` rows are left intact, and the citation tables are created with `CREATE TABLE IF NOT EXISTS`.
+PocketBrain keeps the core memory tables plus citation, tag, and version tables. Older databases stay compatible: existing rows are left intact, and new tables are created with `CREATE TABLE IF NOT EXISTS`.
 
 | Table | Role |
 |-------|------|
-| `memories` | Concepts, notes, preferences, tasks, ideas, mechanisms, and rules, plus visit / digest / apply counters, `confidence`, and optional `valid_to` expiry |
+| `memories` | Concepts, notes, preferences, tasks, ideas, mechanisms, and rules, plus visit / digest / apply counters, `confidence`, and optional `valid_to` expiry. `domain` remains the single primary home discipline |
 | `memories_fts` | SQLite Full-Text Search 5 (FTS5) index with Porter stemming (`porter unicode61`) |
 | `edges` | Cross-domain concept links such as `mechanism_bridge`, `analogous_to`, and `inspires` |
 | `citations` | Deduplicated sources. Authoritative web links are unique on `source_url` |
 | `memory_citations` | Join table from memories to citations, unique on `(memory_id, citation_id)` |
+| `tags` | Deduplicated normalized labels, unique on `name` |
+| `memory_tags` | Join table from memories to tags, unique on `(memory_id, tag_id)` |
+| `schema_versions` | In-database release history: `version`, `applied_at`, `summary`, and `changes` |
 
 `@libsql/client` talks to both backends, so local SQLite (`file:./pocketbrain.db`) and remote Turso (`libsql://...`) share the exact same schema and TypeScript code.
 
@@ -121,8 +124,8 @@ Default result count is `recall.top_k = 10`.
 
 | Tool | Purpose |
 |------|---------|
-| `brain_save` | Store raw information, optional citations, and optional `valid_to`. Fetch/read any shared link into `content` first. Thin saves are blocked unless `allow_short: true`. |
-| `brain_recall` | Full-text recall with live strength ranking, citations, expiry hiding, and optional `verified_only` / cross-domain hops |
+| `brain_save` | Store raw information, optional citations, optional `tags`, and optional `valid_to`. Fetch/read any shared link into `content` first. Thin saves are blocked unless `allow_short: true`. |
+| `brain_recall` | Full-text recall with live strength ranking, citations, tags, expiry hiding, and optional `verified_only` / `tags` / cross-domain hops |
 | `brain_digest` | Distill raw saves into takeaways and citations. Suitable for a scheduled cron job |
 | `brain_link` | Connect existing memories and optionally propose a candidate idea |
 | `brain_apply` | Apply concepts to a problem and warn when a memory is unverified or uncited |
@@ -136,7 +139,8 @@ Default result count is `recall.top_k = 10`.
   "content": "This project uses TypeScript strict mode and Node 20+. The raw note records the compiler rule, the Node runtime floor, and why later digest should keep those constraints when recalling project tooling decisions.",
   "kind": "preference",
   "scope": "project:pocketbrain",
-  "domain": "tooling"
+  "domain": "tooling",
+  "tags": ["typescript", "strict-mode"]
 }
 ```
 
@@ -146,7 +150,8 @@ Default result count is `recall.top_k = 10`.
 {
   "query": "TypeScript strict mode",
   "session_id": "session-2026-12-25",
-  "scope": "project:pocketbrain"
+  "scope": "project:pocketbrain",
+  "tags": ["typescript"]
 }
 ```
 
@@ -168,7 +173,17 @@ Default result count is `recall.top_k = 10`.
 }
 ```
 
-Digest, Link, and Forget return a transparency receipt with every affected memory's `id`, `title`, and `content`.
+### Tags
+
+`domain` stays a single primary home discipline so `cross_domain` traversal stays sharp. Extra labels go in optional `tags: string[]` on `brain_save`, `brain_digest`, and `synthesize` payloads for `brain_link` / `brain_apply`. Existing callers that omit `tags` stay compatible.
+
+On write, tags are normalized: trim, lowercase, collapse whitespace to hyphens, drop empty strings, and deduplicate. If the unique normalized count exceeds `save.max_tags` (default `5`), the call fails with a validation error that states the limit and the received count.
+
+`brain_recall` accepts optional `tags?: string[]`. Matching is **AND**: after the same normalization, a memory is kept only when it has **every** requested tag. `tags: ["sqlite"]` matches a memory tagged `sqlite` and `mcp`. `tags: ["sqlite", "mcp"]` does not match a memory tagged only `sqlite`. Recalled memories and receipts include `tags: string[]`.
+
+Digest replaces a memory's tag set when `tags` is provided, and leaves existing tags unchanged when `tags` is omitted.
+
+Digest, Link, and Forget return a transparency receipt with every affected memory's `id`, `title`, `content`, and `tags`.
 
 When the user asks to forget memories, the agent must present a multiple-choice question first: forget specific records, or forget all records (and confirm soft archive versus permanent hard delete). `brain_forget({ all: true })` is rejected unless `confirm_all: true`. After forget runs, show every dropped record's `id`, `title`, `content`, `mode`, and `reason`.
 
@@ -310,11 +325,19 @@ Override the port with `POCKETBRAIN_HTTP_PORT`.
   "database": { "url": "file:./pocketbrain.db" },
   "weights": { "w_apply": 4.0, "w_digest": 3.0, "w_visit": 1.0 },
   "recall": { "top_k": 10, "strength_boost": 0.25, "candidate_limit": 100 },
-  "save": { "min_content_chars": 200 }
+  "save": { "min_content_chars": 200, "max_tags": 5 }
 }
 ```
 
 `save.min_content_chars` is the minimum non-URL `content` length for `brain_save` (default `200`). Bare `http(s)://` URLs are stripped before measuring, so a long link plus a tiny stub cannot bypass the guard. Omit the key to keep `200`. Set `0` to disable the guard. `brain_save` accepts `allow_short: true` only when the user explicitly confirms they want to store a short note as-is. If a save is blocked, fetch/read any shared link into `content`, or prompt the user for more description so `brain_digest` can work better.
+
+`save.max_tags` is the maximum number of unique normalized tags on one memory (default `5`). Omit the key to keep `5`.
+
+Query `schema_versions` in SQLite or Turso to see which PocketBrain release the database is on and what each release changed, without relying on GitHub:
+
+```sql
+SELECT version, applied_at, summary, changes FROM schema_versions ORDER BY version;
+```
 
 ### Keeping Turso URL and API key safe
 
@@ -614,7 +637,10 @@ Tests use Vitest and real SQLite files. Suite 9 checks config loading, including
 
 ## Release Version
 
-Current version: **1.1.0**
+Current version: **1.2.0**
 
-- **1.1.0** — Authoritative citations, six 1-to-1 MCP tools, transparency receipts, `valid_to` expiry, and manual `brain_forget` (specific records or confirmed forget-all). Ranking stays BM25 plus the existing `strength_boost`.
-- **1.0.0** — PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, the `config` skill for setup and later edits, and the `pocketbrain install` one-command installer.
+| Version | Summary |
+|---------|---------|
+| **1.2.0** | Multi-tag support via `tags` and `memory_tags`, `save.max_tags` default `5`, and an in-database `schema_versions` history table |
+| **1.1.0** | Authoritative citations, six 1-to-1 MCP tools, transparency receipts, `valid_to` expiry, and manual `brain_forget` (specific records or confirmed forget-all). Ranking stays BM25 plus the existing `strength_boost` |
+| **1.0.0** | PocketBrain v1: SQLite/Turso schema, three MCP tools, dual stdio/HTTP transport, live strength ranking, anti-cramming, verification, preference evolution, cross-domain synthesis, multi-agent plugin packaging, the `config` skill for setup and later edits, and the `pocketbrain install` one-command installer |
