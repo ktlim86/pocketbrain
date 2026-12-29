@@ -23,10 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the pushed commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: true
 
       - name: Configure git identity for the annotated tag
         env:

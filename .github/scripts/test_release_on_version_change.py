@@ -96,6 +96,28 @@ class ReleasePlanTests(unittest.TestCase):
         result = plan(before_sha="0" * 40, before_version=None)
         self.assertEqual(result["action"], "tag_and_release")
 
+    def test_sha256_object_ids_create_tag_and_release(self) -> None:
+        """Accept 64-character SHA-256 commit IDs when the package version changed."""
+        result = plan(before_sha="b" * 64, head_sha="a" * 64)
+        self.assertEqual(result["action"], "tag_and_release")
+        self.assertEqual(result["tag"], "v1.2.0")
+
+    def test_sha256_all_zero_before_sha_releases(self) -> None:
+        """Treat a 64-character all-zero before value as a first push."""
+        result = plan(before_sha="0" * 64, head_sha="a" * 64, before_version=None)
+        self.assertEqual(result["action"], "tag_and_release")
+
+    def test_sha256_unchanged_version_creates_nothing(self) -> None:
+        """Do not tag a SHA-256 merge that left the package version alone."""
+        result = plan(
+            before_sha="b" * 64,
+            head_sha="a" * 64,
+            before_version="1.2.0",
+            head_version="1.2.0",
+        )
+        self.assertEqual(result["action"], "noop")
+        self.assertIn("did not change", result["reason"])
+
     def test_changelog_section_stops_at_next_heading(self) -> None:
         """Keep only the requested changelog section."""
         section = changelog_section(CHANGELOG, "1.2.0")
