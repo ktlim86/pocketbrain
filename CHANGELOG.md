@@ -1,6 +1,8 @@
 # Change log
 
-Each GitHub release needs a heading of the form `## vX.Y.Z (date)`. The release workflow copies that section into the GitHub release notes.
+## How to write a release
+
+Each GitHub release needs a heading of the form `## vX.Y.Z (date)`. Put that heading above this section. The release workflow copies that section into the GitHub release notes.
 
 When the package version changes, bump these places together:
 
