@@ -1,0 +1,46 @@
+# Starter release workflow for auto-pr-merge 1.7.
+# Copy to .github/workflows/release.yml.
+# Runs on push to the default branch. Creates vX.Y.Z only when the package version changed.
+# VERSION_FILE may be apm.yml, pyproject.toml, or package.json.
+# MANIFEST_LIST is a comma-separated list of JSON manifests that must carry the same version.
+# Tags and releases created with GITHUB_TOKEN do not start other workflows.
+
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git identity for the annotated tag
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          git config user.name "$GIT_AUTHOR_NAME"
+          git config user.email "$GIT_AUTHOR_EMAIL"
+
+      - name: Create a release when the package version changed
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION_FILE: package.json
+          MANIFEST_LIST: plugin.json,.claude-plugin/plugin.json,.claude-plugin/marketplace.json,.cursor-plugin/plugin.json,.cursor-plugin/marketplace.json
+        run: python3 .github/scripts/release_on_version_change.py
